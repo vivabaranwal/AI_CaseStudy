@@ -66,3 +66,5 @@
 .preview-start-over-link:hover {
     color: var(--color-accent);
 }
+
+.preview-actions button { justify-content: center; }

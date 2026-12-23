@@ -1,6 +1,8 @@
 /* screens/screen7-preview.js */
 import { showScreen } from '../router.js';
 import { formState } from '../formState.js';
+import { checkPanelHtml } from '../checkPanel.js';
+import { saveUrl } from '../utils/download.js';
 import { CITATION_LABELS, LENGTH_LABELS, TONE_LABELS, labelFor } from '../labels.js';
 
 export function initScreen7() {
@@ -11,7 +13,7 @@ export function initScreen7() {
     <div class="screen-content preview-screen">
       <div class="preview-success-icon">&#10003;</div>
       <h1 id="preview-company-name" class="preview-company-title">Company Name</h1>
-      <p class="preview-subtitle">Case Study Generated Successfully</p>
+      <p class="preview-subtitle">Your case study is ready to review</p>
       <p id="preview-summary" class="preview-meta">Standard case &middot; Academic tone &middot; APA citations</p>
 
       <div class="preview-actions">
@@ -23,7 +25,9 @@ export function initScreen7() {
         </button>
       </div>
 
-      <a id="preview-start-over" class="preview-start-over-link">Start over</a>
+      ${checkPanelHtml(formState.trace)}
+
+      <button data-action="start-over" class="preview-start-over-link">Start over</button>
     </div>`;
 
     // Populate company name
@@ -46,14 +50,7 @@ export function initScreen7() {
     const downloadWordBtn = document.getElementById('preview-download-word');
     if (downloadWordBtn) {
         downloadWordBtn.addEventListener('click', () => {
-            if (formState.generatedFileUrl) {
-                const a = document.createElement('a');
-                a.href = formState.generatedFileUrl;
-                a.download = formState.generatedFileName || 'case_study.docx';
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-            }
+            saveUrl(formState.generatedFileUrl, formState.generatedFileName);
         });
     }
 
@@ -63,16 +60,6 @@ export function initScreen7() {
         continueBtn.addEventListener('click', () => {
             document.dispatchEvent(new CustomEvent('caseiq:show-export-screen'));
             showScreen(8);
-        });
-    }
-
-    // Wire start over button
-    const startOverBtn = document.getElementById('preview-start-over');
-    if (startOverBtn) {
-        startOverBtn.addEventListener('click', () => {
-            formState.generatedFileUrl = null;
-            formState.generatedFileName = null;
-            showScreen(0);
         });
     }
 }
