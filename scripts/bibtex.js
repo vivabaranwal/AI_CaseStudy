@@ -31,7 +31,7 @@ function _siteName(url) {
  */
 export function buildBibtex(formState) {
   const company = formState.step1?.companyName || 'Case Study';
-  const year = formState.step1?.timePeriodTo || new Date().getFullYear();
+  const year = new Date().getFullYear();
   const entries = [];
   let n = 1;
 
@@ -53,8 +53,7 @@ export function buildBibtex(formState) {
   title        = {{${_escape(site)} — source material on ${_escape(company)}}},
   organization = {{${_escape(site)}}},
   url          = {${_escape(url)}},
-  urldate      = {${new Date().toISOString().slice(0, 10)}},
-  year         = {${year}}
+  urldate      = {${new Date().toISOString().slice(0, 10)}}
 }`);
   });
 
@@ -68,14 +67,13 @@ export function buildBibtex(formState) {
     entries.push(
 `@misc{${_key(name, n++)},
   title = {{${_escape(name)}}},
-  year  = {${year}},
   note  = {{Source document supplied by the author}}
 }`);
   });
 
   // 4. Lines from the case study's REFERENCES section, if the model wrote one.
   const text = formState.generatedCaseText || '';
-  const match = text.match(/REFERENCES?\s*\n([\s\S]*)$/i);
+  const match = text.match(/^[#*\s]*(?:REFERENCES?|WORKS CITED|BIBLIOGRAPHY|SOURCES)[*:\s]*\n([\s\S]*)$/im);
   if (match) {
     match[1]
       .split('\n')
@@ -87,8 +85,7 @@ export function buildBibtex(formState) {
         const author = line.split(/[,.(]/)[0].trim() || 'reference';
         entries.push(
 `@misc{${_key(author, n++)},
-  title = {{${_escape(line)}}},
-  year  = {${yearMatch ? yearMatch[1] : year}}
+  title = {{${_escape(line)}}}${yearMatch ? `,\n  year  = {${yearMatch[1]}}` : ''}
 }`);
       });
   }
