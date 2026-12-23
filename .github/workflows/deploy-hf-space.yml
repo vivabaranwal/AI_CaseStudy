@@ -1,0 +1,60 @@
+name: Deploy API to Hugging Face Space
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-hf-space
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      HF_SPACE_ID: ${{ secrets.HF_SPACE_ID }}
+    steps:
+      - name: Check that the secrets are set
+        id: check
+        run: |
+          if [ -n "$HF_TOKEN" ] && [ -n "$HF_SPACE_ID" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::HF_TOKEN or HF_SPACE_ID is not set, so nothing was deployed. See DEPLOY.md."
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.ready == 'true'
+        with:
+          persist-credentials: false
+
+      - name: Assemble the Space and push it
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          space="$(mktemp -d)"
+          mkdir -p "$space/data" "$space/deploy"
+          cp Dockerfile .dockerignore requirements-base.txt requirements.txt "$space/"
+          cp -r backend mock "$space/"
+          cp -r data/embeddings "$space/data/"
+          cp -r deploy/hf-space "$space/deploy/"
+          cp deploy/hf-space/README.md "$space/README.md"
+
+          cd "$space"
+          git init -q -b main
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          # Hugging Face refuses binary files that are not in LFS.
+          git lfs install --local
+          git lfs track "*.sqlite3" "*.bin"
+          git add -A
+          git commit -q -m "Deploy ${GITHUB_SHA}"
+          # The helper reads the token from the environment, so it is never in a URL or a file.
+          git config credential.helper '!f() { echo "username=${HF_SPACE_ID%%/*}"; echo "password=${HF_TOKEN}"; }; f'
+          git push --force "https://huggingface.co/spaces/${HF_SPACE_ID}" main

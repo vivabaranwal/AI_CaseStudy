@@ -1,130 +1,95 @@
 # CaseIQ — AI-Powered Business Case Study Generator
 
+**Live demo:** LIVE_URL
+
 ![Python](https://img.shields.io/badge/Python-3.10%2B-blue?logo=python)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.100%2B-green?logo=fastapi)
-![Gemini AI](https://img.shields.io/badge/Google%20Gemini-Pro-orange?logo=google)
+![Gemini AI](https://img.shields.io/badge/Google%20Gemini-2.5%20Flash-orange?logo=google)
 ![ChromaDB](https://img.shields.io/badge/ChromaDB-Vector%20Store-purple)
-![Deployment](https://img.shields.io/badge/Vercel%20%7C%20Render-Ready-black?logo=vercel)
+![Deployment](https://img.shields.io/badge/Vercel%20%7C%20HF%20Spaces-Docker-black?logo=vercel)
 
 > **Built for IFQM Banglore by [Viva Baranwal](https://vivabaranwal.vercel.app/)**
 
-CaseIQ converts raw company research, uploaded PDFs, scraped web links, and strategic dilemmas into publisher-grade, academically structured business case studies in under 10 minutes.
+CaseIQ turns a short brief, your documents and web links into a structured business case study. A second AI agent
+checks the draft against your sources, and you see what it found.
 
 ---
 
-##  Key Features & Capabilities
+## Features
 
-- **6 Official Citation Styles**: Supported formats include **General (No Citation)**, **APA 7th Edition**, **APA 6th Edition**, **Harvard Referencing**, **Chicago 17th (Footnotes)**, and **MLA 9th Edition**.
-- **Dynamic Citation-Aware Section Ordering**: Automatically arranges section structures based on citation style guidelines:
-  - *General Citation*: `BACKGROUND` → `CHALLENGE` → `ROOT CAUSE ANALYSIS` → `INTERVENTION / APPROACH` → `IMPLEMENTATION` → `RESULTS AND IMPACT` → `RECOMMENDATIONS` → `FUTURE SCOPE`
-  - *Academic Formats*: `BACKGROUND` → `THEMES` → `INTERVENTION` → `RESULTS`
-- **Instructor Teaching Notes**: Generates a clean, separate `teaching_note.docx` for faculty featuring Learning Outcomes, Discussion Questions, Teaching Plan, Key Concepts, Synopsis, and Classroom Guidance.
-- **Zero-Corruption Word Export**: Modern python-docx formatting ensures clean Word document creation without XML parsing errors.
-- **In-Memory Case Preview Modal**: View formatted case study text instantly on Screen 8 without saving data to disk or localStorage.
-- **Multi-Format Export Support**: Download formatted documents in Microsoft Word (`.docx`), PDF (`.pdf`), and BibTeX (`.bib`).
+- **Multi-agent pipeline** (LangGraph): a writer, a separate citation checker, one round of fixes if serious problems
+  are found, and an optional teaching note. At most 4 Gemini calls per case study.
+- **"How this was checked" panel**: every step, its duration, and the problems found, changed and left open.
+- **Sources**: PDF, Word, text, scans and page photos (English OCR), and up to 10 links. A small library of
+  74 example cases gives the writer patterns to follow; it is never used as evidence.
+- **Six citation settings**: General (no in-text citations), APA 7, APA 6, Harvard, Chicago 17 and MLA 9. Code checks
+  the format, AI checks the claims.
+- **Export**: Word, PDF and BibTeX, plus the teaching note as a separate Word file.
+
+What it does not do: transcribe audio or video, keep accounts or history (cases are deleted after 24 hours), or
+guarantee facts. Both the writer and the checker are AI, so check the text before you publish it.
 
 ---
 
-## System Architecture
+## How it works
 
 ```mermaid
-graph TD
-    A[User Browser / Frontend SPA] -->|POST /generate-case| B[FastAPI Backend Server]
-    B --> C[PDF Plumber / Scraper Tool]
-    B --> D[ChromaDB Vector Retriever]
-    C --> E[Context Aggregator]
-    D --> E
-    E --> F[Gemini 1.5 LLM Engine]
-    F --> G[Academic Document Exporter]
-    G -->|Base64 JSON Response| A
-    A -->|In-Memory Modal & Auto DL| H[User Screen]
+graph LR
+    A[Vercel: static site] -->|POST /generate-case| B[FastAPI on a Docker host]
+    B --> C[retrieve: files, links, ChromaDB]
+    C --> D[draft: writer agent]
+    D --> E[check_citations: checker agent + style rules]
+    E -->|serious problems| F[revise: once]
+    E -->|none| G[teaching_note: optional]
+    F --> G
+    G --> H[Word, PDF, BibTeX + check report]
 ```
+
+The agents use Gemini 2.5 Flash. Embeddings come from all-MiniLM-L6-v2, running on the server.
 
 ---
 
 ## Repository Clean Architecture
 
 ```
-ai_casestudy/
-├── backend/                  # FastAPI Application Service
-│   ├── app.py                # REST API Endpoints (/generate-case/, /export-pdf/)
-│   ├── config.py             # Environment Configuration
-│   ├── generator.py          # Gemini AI Completion Engine & Prompt System
-│   ├── exporter.py           # Word (.docx) Academic Document Formatter
-│   ├── citation_formats.py   # Citation Rules & Section Mapping Mappings
-│   ├── retriever.py          # Vector Store (ChromaDB) Retrieval Engine
-│   └── scraper.py            # Web Scraping Service
-│
-├── scripts/                  # Modular Single-Page App Logic
-│   ├── config.js             # Dynamic API Environment Resolution
-│   ├── formState.js          # Application State Store
-│   ├── main.js               # Application Entrypoint
-│   ├── router.js             # Wizard Screen Router
-│   ├── screens/              # Individual Screen Controllers (Screens 0–8)
-│   └── utils/                # Animations & Helper Utilities
-│
-├── styles/                   # Glassmorphism Design System & Screen Styles
-│   ├── base.css, components.css, layout.css, animations.css
-│   └── screens/              # Screen-specific Styles
-│
-├── tools/                    # Data Ingestion & ETL Utilities
-│   ├── parse_cases.py        # Case Document Extraction Pipeline
-│   ├── augment_cases.py      # Case Data Augmentation Utility
-│   ├── build_index.py        # ChromaDB Index Builder
-│   └── test_query.py         # Vector Search Diagnostics
-│
-├── data/                     # Datasets & ChromaDB Vector Embeddings
-├── mock/                     # Offline Fallback Data
-├── index.html                # Main Frontend Single-Page App Entrypoint
-├── vercel.json               # Vercel Frontend Deployment Manifest
-├── render.yaml               # Render Backend Web Service Manifest
-├── .env.example              # Environment Variables Template
-└── requirements.txt          # Python Production Dependencies
+backend/      FastAPI app: pipeline.py (graph), generator.py (prompts), citation_checks.py (style rules),
+              extraction*.py (uploads), scraper.py, retriever.py, exporter.py, jobs.py, storage.py
+scripts/      Frontend logic, one file per screen
+styles/       Styles, one file per screen
+deploy/       Hugging Face Space files; the Dockerfile is at the root
+tests/        pytest (Gemini mocked, no network) and Node tests for the frontend
+tools/        Scripts that built the example library in data/
 ```
 
 ---
 
-## Quick Start (Local Development)
+## Run it locally
 
-### 1. Backend Setup
+Needs Python 3.11. PDF export needs LibreOffice, and scans need Tesseract; everything else works without them.
+
 ```bash
-# Navigate to backend directory
-cd backend
-
-# Configure your Gemini API key in backend/.env
-echo "GEMINI_API_KEY=your_gemini_api_key_here" > .env
-
-# Install python dependencies
-pip install -r ../requirements.txt
-
-# Launch FastAPI backend
-python -m uvicorn app:app --reload --port 8000
+cp .env.example .env                 # add your Gemini key and delete the CORS_ORIGINS line
+pip install -r requirements.txt
+uvicorn backend.app:app --reload --port 8000
 ```
-*Backend runs at: `http://127.0.0.1:8000`*
 
-### 2. Frontend Setup
-In a new terminal:
+In a second terminal, then open <http://localhost:8080>:
+
 ```bash
-# Serve static frontend files
 python -m http.server 8080
 ```
-*Open `http://localhost:8080` in your web browser.*
 
----
+Tests:
 
-## Production Deployment
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+node --test tests/frontend/*.test.mjs
+```
 
-### Frontend (Vercel)
-- Connect this GitHub repository to [Vercel](https://vercel.com).
-- Vercel automatically detects `index.html` and `vercel.json`.
-- Click **Deploy**.
+## Deploy
 
-### Backend (Render / Railway)
-- Connect this GitHub repository to [Render](https://render.com).
-- Create a new **Web Service** using `render.yaml`:
-  - **Build Command**: `pip install -r requirements.txt`
-  - **Start Command**: `uvicorn backend.app:app --host 0.0.0.0 --port $PORT`
-  - **Environment Variable**: `GEMINI_API_KEY`
+See **[DEPLOY.md](DEPLOY.md)** for accounts, settings, steps, limits and security.
 
 ---
 

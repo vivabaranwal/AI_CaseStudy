@@ -1,9 +1,12 @@
-.venv/
-.git/
-__pycache__/
-*.pyc
-archive/
-outputs/
-data/raw_cases/
-notebooks/
-mock/
+# Allow-list: nothing enters the image unless it is named here.
+*
+!backend/
+!data/
+data/*
+!data/embeddings/
+!mock/
+!deploy/
+!requirements-base.txt
+!requirements.txt
+**/__pycache__/
+**/.env

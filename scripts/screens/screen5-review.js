@@ -1,8 +1,10 @@
 /* screens/screen5-review.js */
 import { formState } from '../formState.js';
 import { showScreen } from '../router.js';
-import { startGeneration, stopGeneration } from './screen6-generation.js';
-import { API_BASE_URL } from '../config.js';
+import { showProgress, startGeneration, stopGeneration } from './screen6-generation.js';
+import { generateCase } from '../api.js';
+import { esc } from '../utils/html.js';
+import { DOCX, base64Url, saveUrl } from '../utils/download.js';
 import { CITATION_LABELS, LENGTH_LABELS, HOOK_LABELS } from '../labels.js';
 
 
@@ -46,7 +48,7 @@ export function initScreen5() {
           <button class="btn-link rev-edit" data-goto="2">Edit</button>
         </div>
         <p class="rev-challenge-text">
-          ${challengeShort || '(not provided)'}${hasMore ? `<span id="rv-more" style="display:none">${s2.challengeText.slice(200)}</span>` : ''}
+          ${esc(challengeShort) || '(not provided)'}${hasMore ? `<span id="rv-more" style="display:none">${esc(s2.challengeText.slice(200))}</span>` : ''}
           ${hasMore ? '<button class="show-more-btn" id="rv-show-more">show more</button>' : ''}
         </p>
       </div>
@@ -59,7 +61,7 @@ export function initScreen5() {
         </div>
         <div class="review-kv-grid">
           ${_kv('Manual URLs',    s3.manualURLs.length)}
-          ${_kv('PDFs Uploaded',  s3.manualPDFs.length)}
+          ${_kv('Documents',  s3.manualPDFs.length)}
           ${_kv('Audio / Video',  s3.audioVideoFiles.length)}
           ${_kv('Transcripts',    s3.transcriptFiles.length)}
         </div>
@@ -87,12 +89,12 @@ export function initScreen5() {
         <button class="btn-primary full" id="s5-begin" style="font-size:18px;padding:18px 32px">
           Begin Generation <i data-lucide="zap"></i>
         </button>
-        <p class="begin-sub">Estimated time: 6–10 minutes depending on case length.</p>
-        <div id="generation-error" style="color: #ff6b6b; text-align: center; margin-top: 12px; font-size: 14px; font-weight: 500;"></div>
+        <p class="begin-sub">Usually a few minutes, depending on case length.</p>
+        <div id="generation-error" role="alert" style="color: #ff6b6b; text-align: center; margin-top: 12px; font-size: 14px; font-weight: 500;"></div>
       </div>
 
       <div class="action-row">
-        <button class="btn-back" onclick="goBack()">
+        <button class="btn-back" data-action="back">
           <i data-lucide="arrow-left"></i> Back
         </button>
         <div></div>
@@ -123,65 +125,35 @@ export function initScreen5() {
     showScreen(6);
     startGeneration();
 
+    const { step1, step2, step3, step4 } = formState;
     const payload = new FormData();
-    payload.append('company_name', formState.step1.companyName);
-    payload.append('challenge_text', formState.step2.challengeText);
-    payload.append('protagonist_name', formState.step2.protagonistName);
-    payload.append('protagonist_title', formState.step2.protagonistTitle);
-    payload.append('preferences', JSON.stringify(formState.step4));
-    payload.append('urls', JSON.stringify(formState.step3.manualURLs || []));
+    payload.append('company_name', step1.companyName);
+    payload.append('industry', step1.industry);
+    payload.append('period_from', step1.timePeriodFrom);
+    payload.append('period_to', step1.timePeriodTo);
+    payload.append('challenge_text', step2.challengeText);
+    payload.append('protagonist_name', step2.protagonistName);
+    payload.append('protagonist_title', step2.protagonistTitle);
+    payload.append('preferences', JSON.stringify(step4));
+    payload.append('urls', JSON.stringify(step3.manualURLs));
+    // Audio and video are not transcribed, so they are not sent.
+    [...step3.manualPDFs, ...step3.transcriptFiles].forEach(f => payload.append('files', f));
 
-    // Send every uploaded document. The backend reads the `files` list and
-    // extracts text from PDF, .txt and .docx. Audio/video are not transcribed,
-    // so they are excluded here rather than uploaded and silently dropped.
-    const documents = [
-        ...(formState.step3.manualPDFs || []),
-        ...(formState.step3.transcriptFiles || [])
-    ];
-    documents.forEach(f => payload.append('files', f));
-
+    btn.disabled = true; // one request per click, also if the visitor comes back here
     try {
-        const response = await fetch(`${API_BASE_URL}/generate-case/`, {
-            method: 'POST',
-            body: payload
-        });
+        const data = await generateCase(payload, showProgress);
 
-        if (!response.ok) {
-            throw new Error(`Backend error: ${response.status}`);
-        }
-
-        const data = await response.json();
-
-        // Store case text in memory (clears on reload)
+        // Kept in memory only; cleared on reload.
+        formState.caseId = data.case_id;
+        formState.trace = data.trace;
         formState.generatedCaseText = data.case_text;
         formState.generatedFileName = data.filename;
+        formState.generatedFileUrl = base64Url(data.docx_base64, DOCX);
+        formState.generatedTeachingNoteUrl =
+            data.teaching_note_base64 ? base64Url(data.teaching_note_base64, DOCX) : null;
+        formState.generatedTeachingNoteFileName = data.teaching_note_filename;
 
-        // Convert base64 to blob for Word download
-        const docxBytes = Uint8Array.from(atob(data.docx_base64), c => c.charCodeAt(0));
-        const docxBlob = new Blob([docxBytes], {
-            type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-        });
-        formState.generatedFileUrl = URL.createObjectURL(docxBlob);
-
-        // Handle teaching note if present
-        if (data.teaching_note_base64) {
-            const tnBytes = Uint8Array.from(atob(data.teaching_note_base64), c => c.charCodeAt(0));
-            const tnBlob = new Blob([tnBytes], {
-                type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-            });
-            formState.generatedTeachingNoteUrl = URL.createObjectURL(tnBlob);
-            formState.generatedTeachingNoteFileName = data.teaching_note_filename;
-        }
-
-        // Auto download Word file
-        const a = document.createElement('a');
-        a.href = formState.generatedFileUrl;
-        a.download = formState.generatedFileName;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-
-        // Stop generation visual loops
+        saveUrl(formState.generatedFileUrl, formState.generatedFileName);
         stopGeneration();
 
         // "Review Before Export" (step4.sectionApproval): when on, stop at the
@@ -198,20 +170,13 @@ export function initScreen5() {
         console.error('Generation failed:', error);
         stopGeneration();
         showScreen(5);
-        if (errDiv) {
-            const isLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname);
-            errDiv.textContent = isLocal
-                ? 'Generation failed. Make sure the backend is running at 127.0.0.1:8000.'
-                : 'Generation failed. The service is temporarily unavailable — please try again shortly.';
-        }
+        if (errDiv) errDiv.textContent = error.message;
+    } finally {
         btn.disabled = false;
     }
   });
 }
 
 function _kv(key, val) {
-  return `<div><div class="rv-key">${key}</div><div class="rv-val">${val}</div></div>`;
-}
-function _kvColor(key, val, color) {
-  return `<div><div class="rv-key">${key}</div><div class="rv-val" style="color:${color}">${val}</div></div>`;
+  return `<div><div class="rv-key">${key}</div><div class="rv-val">${esc(val)}</div></div>`;
 }

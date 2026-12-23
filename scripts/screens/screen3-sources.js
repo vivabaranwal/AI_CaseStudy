@@ -1,7 +1,18 @@
 /* screens/screen3-sources.js */
 import { formState } from '../formState.js';
 import { showScreen } from '../router.js';
-import { renderSourceCard } from '../utils/sourceManager.js';
+import { renderFileCard, renderSourceCard } from '../utils/sourceManager.js';
+
+// Same limits as the server, so problems show up before anything is uploaded.
+const MAX_FILES = 8;
+const MAX_FILE_MB = 20;
+const MAX_TOTAL_MB = 40;
+
+const FILE_LISTS = {
+  manualPDFs:      { list: 's3-pdf-list', input: 's3-pdf-inp', zone: 's3-dz',    types: ['pdf', 'png', 'jpg', 'jpeg'], sent: true },
+  audioVideoFiles: { list: 's3-av-list',  input: 's3-av-inp',  zone: 's3-av-dz', types: ['mp3', 'mp4', 'wav', 'm4a', 'webm'] },
+  transcriptFiles: { list: 's3-tr-list',  input: 's3-tr-inp',  zone: 's3-tr-dz', types: ['txt', 'docx', 'pdf'], sent: true }
+};
 
 export function initScreen3() {
   document.getElementById('screen-3').innerHTML = `
@@ -31,10 +42,10 @@ export function initScreen3() {
           <span class="src-section-title">Upload Additional Documents</span>
         </div>
         <div class="dropzone" id="s3-dz" style="min-height:100px">
-          <input type="file" id="s3-pdf-inp" accept=".pdf" multiple />
+          <input type="file" id="s3-pdf-inp" accept=".pdf,.png,.jpg,.jpeg" multiple />
           <div class="dz-icon"><i data-lucide="file-plus"></i></div>
-          <div class="dz-title" style="font-size:14px">Drop PDFs here or click to browse</div>
-          <div class="dz-sub">Multiple files accepted</div>
+          <div class="dz-title" style="font-size:14px">Drop PDFs or page photos here or click to browse</div>
+          <div class="dz-sub">.pdf (up to 30 pages), .png, .jpg accepted, 20 MB each</div>
         </div>
         <div id="s3-pdf-list" style="margin-top:8px"></div>
       </div>
@@ -77,10 +88,11 @@ export function initScreen3() {
         <div id="s3-tr-list" style="margin-top:8px"></div>
       </div>
 
-      <div class="sources-footer" id="s3-count">Total sources: 0 URLs, 0 PDFs, 0 audio/video, 0 transcripts</div>
+      <div class="url-max-msg" id="s3-file-msg" role="alert"></div>
+      <div class="sources-footer" id="s3-count">Total sources: 0 URLs, 0 documents, 0 audio/video, 0 transcripts</div>
 
       <div class="action-row">
-        <button class="btn-back" onclick="goBack()"><i data-lucide="arrow-left"></i> Back</button>
+        <button class="btn-back" data-action="back"><i data-lucide="arrow-left"></i> Back</button>
         <button class="btn-primary" id="s3-next">
           Next: Preferences <i data-lucide="arrow-right"></i>
         </button>
@@ -98,29 +110,21 @@ function _bind3() {
   document.getElementById('s3-url-add').addEventListener('click', _addUrl3);
   document.getElementById('s3-url-inp').addEventListener('keydown', e => { if (e.key === 'Enter') _addUrl3(); });
 
-  // Card C: PDFs
-  const pdfInp = document.getElementById('s3-pdf-inp');
-  const dz     = document.getElementById('s3-dz');
-  pdfInp.addEventListener('change', e => [...e.target.files].forEach(_addPdf3));
-  dz.addEventListener('dragover',  ev => { ev.preventDefault(); dz.classList.add('dragover'); });
-  dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
-  dz.addEventListener('drop',      ev => { ev.preventDefault(); dz.classList.remove('dragover'); [...ev.dataTransfer.files].forEach(_addPdf3); });
-
-  // Card D: Audio / Video
-  const avInp = document.getElementById('s3-av-inp');
-  const avDz  = document.getElementById('s3-av-dz');
-  avInp.addEventListener('change', e => [...e.target.files].forEach(_addAudioVideo3));
-  avDz.addEventListener('dragover',  ev => { ev.preventDefault(); avDz.classList.add('dragover'); });
-  avDz.addEventListener('dragleave', () => avDz.classList.remove('dragover'));
-  avDz.addEventListener('drop',      ev => { ev.preventDefault(); avDz.classList.remove('dragover'); [...ev.dataTransfer.files].forEach(_addAudioVideo3); });
-
-  // Card E: Transcripts
-  const trInp = document.getElementById('s3-tr-inp');
-  const trDz  = document.getElementById('s3-tr-dz');
-  trInp.addEventListener('change', e => [...e.target.files].forEach(_addTranscript3));
-  trDz.addEventListener('dragover',  ev => { ev.preventDefault(); trDz.classList.add('dragover'); });
-  trDz.addEventListener('dragleave', () => trDz.classList.remove('dragover'));
-  trDz.addEventListener('drop',      ev => { ev.preventDefault(); trDz.classList.remove('dragover'); [...ev.dataTransfer.files].forEach(_addTranscript3); });
+  // Cards C–E: files
+  Object.entries(FILE_LISTS).forEach(([key, { input, zone }]) => {
+    const inp = document.getElementById(input);
+    const dz  = document.getElementById(zone);
+    inp.addEventListener('change', () => {
+      [...inp.files].forEach(f => _addFile3(key, f));
+      inp.value = ''; // lets the same file be chosen again after removal
+    });
+    dz.addEventListener('dragover',  ev => { ev.preventDefault(); dz.classList.add('dragover'); });
+    dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
+    dz.addEventListener('drop', ev => {
+      ev.preventDefault(); dz.classList.remove('dragover');
+      [...ev.dataTransfer.files].forEach(f => _addFile3(key, f));
+    });
+  });
 
   document.getElementById('s3-next').addEventListener('click', () => showScreen(4));
 }
@@ -130,6 +134,9 @@ function _addUrl3() {
   const inp = document.getElementById('s3-url-inp');
   const url = inp.value.trim();
   if (!url) return;
+  if (!/^https?:\/\/[^\s<>"]+$/.test(url)) return _fileMsg('Enter a full link that starts with http:// or https://');
+  if (formState.step3.manualURLs.includes(url)) return _fileMsg('That link is already in the list.');
+  _fileMsg('');
   formState.step3.manualURLs.push(url);
   inp.value = '';
   renderSourceCard(url, 's3-url-list', removed => {
@@ -146,78 +153,39 @@ function _checkLimit() {
   document.getElementById('s3-url-add').disabled = at;
 }
 
-function _addPdf3(file) {
-  if (!file.name.toLowerCase().endsWith('.pdf')) return;
-  formState.step3.manualPDFs.push(file);
-  const list = document.getElementById('s3-pdf-list');
-  const card = document.createElement('div');
-  card.className = 'pdf-card';
-  card.innerHTML = `
-    <div class="pdf-icon"><i data-lucide="file-text"></i></div>
-    <div><div class="pdf-name">${file.name}</div><div class="pdf-size">${(file.size/1024).toFixed(0)} KB</div></div>
-    <select class="pdf-type-sel">
-      <option>Annual Report</option><option>Press Release</option>
-      <option>Research Paper</option><option>Other</option>
-    </select>
-    <button class="source-remove">×</button>`;
-  card.querySelector('.source-remove').addEventListener('click', () => {
-    formState.step3.manualPDFs = formState.step3.manualPDFs.filter(f => f.name !== file.name);
-    card.remove(); _updateCount3();
-  });
-  list.appendChild(card);
-  lucide.createIcons(); _updateCount3();
+function _fileMsg(text) {
+  document.getElementById('s3-file-msg').textContent = text;
 }
 
-function _getAvType(filename) {
-  const ext = filename.toLowerCase().split('.').pop();
-  if (['mp3','wav','m4a'].includes(ext)) return 'Audio';
-  if (['mp4','webm'].includes(ext)) return 'Video';
-  return 'Audio';
+function _addFile3(key, file) {
+  const { types, sent } = FILE_LISTS[key];
+  if (!types.includes(file.name.toLowerCase().split('.').pop())) {
+    return _fileMsg(`${file.name}: this type is not accepted here. Use ${types.map(t => '.' + t).join(', ')}.`);
+  }
+  if (sent) {
+    const all = [...formState.step3.manualPDFs, ...formState.step3.transcriptFiles];
+    const total = all.reduce((sum, f) => sum + f.size, file.size);
+    if (all.length >= MAX_FILES) return _fileMsg(`At most ${MAX_FILES} files can be used.`);
+    if (file.size > MAX_FILE_MB * 1048576) return _fileMsg(`${file.name} is larger than ${MAX_FILE_MB} MB.`);
+    if (total > MAX_TOTAL_MB * 1048576) return _fileMsg(`The files are larger than ${MAX_TOTAL_MB} MB in total.`);
+  }
+  _fileMsg('');
+  formState.step3[key].push(file);
+  _showFile3(key, file);
+  if (window.lucide) lucide.createIcons();
+  _updateCount3();
 }
 
-function _addAudioVideo3(file) {
-  const ext = file.name.toLowerCase().split('.').pop();
-  if (!['mp3','mp4','wav','m4a','webm'].includes(ext)) return;
-  formState.step3.audioVideoFiles.push(file);
-  const type = _getAvType(file.name);
-  const iconName = type === 'Video' ? 'video' : 'mic';
-  const list = document.getElementById('s3-av-list');
-  const card = document.createElement('div');
-  card.className = 'pdf-card';
-  card.innerHTML = `
-    <div class="pdf-icon"><i data-lucide="${iconName}"></i></div>
-    <div><div class="pdf-name">${file.name}</div><div class="pdf-size">${(file.size/1024).toFixed(0)} KB</div></div>
-    <span class="source-badge-type type-report">${type}</span>
-    <button class="source-remove">×</button>`;
-  card.querySelector('.source-remove').addEventListener('click', () => {
-    formState.step3.audioVideoFiles = formState.step3.audioVideoFiles.filter(f => f.name !== file.name);
-    card.remove(); _updateCount3();
+function _showFile3(key, file) {
+  const isAv = key === 'audioVideoFiles';
+  renderFileCard(file, FILE_LISTS[key].list, {
+    icon: isAv ? 'mic' : 'file-text',
+    badge: isAv ? 'Not sent' : '',
+    onRemove: removed => {
+      formState.step3[key] = formState.step3[key].filter(f => f !== removed);
+      _updateCount3();
+    }
   });
-  list.appendChild(card);
-  lucide.createIcons(); _updateCount3();
-}
-
-function _addTranscript3(file) {
-  const ext = file.name.toLowerCase().split('.').pop();
-  if (!['txt','docx','pdf'].includes(ext)) return;
-  formState.step3.transcriptFiles.push(file);
-  const list = document.getElementById('s3-tr-list');
-  const card = document.createElement('div');
-  card.className = 'pdf-card';
-  card.innerHTML = `
-    <div class="pdf-icon"><i data-lucide="file-text"></i></div>
-    <div><div class="pdf-name">${file.name}</div><div class="pdf-size">${(file.size/1024).toFixed(0)} KB</div></div>
-    <select class="pdf-type-sel">
-      <option>Interview Transcript</option><option>Earnings Call</option>
-      <option>Press Briefing</option><option>Other</option>
-    </select>
-    <button class="source-remove">×</button>`;
-  card.querySelector('.source-remove').addEventListener('click', () => {
-    formState.step3.transcriptFiles = formState.step3.transcriptFiles.filter(f => f.name !== file.name);
-    card.remove(); _updateCount3();
-  });
-  list.appendChild(card);
-  lucide.createIcons(); _updateCount3();
 }
 
 function _restore3() {
@@ -232,70 +200,7 @@ function _restore3() {
     });
   }
 
-  const pdfList = document.getElementById('s3-pdf-list');
-  if (pdfList) {
-    pdfList.innerHTML = '';
-    formState.step3.manualPDFs.forEach(file => {
-      const card = document.createElement('div');
-      card.className = 'pdf-card';
-      card.innerHTML = `
-        <div class="pdf-icon"><i data-lucide="file-text"></i></div>
-        <div><div class="pdf-name">${file.name}</div><div class="pdf-size">${(file.size/1024).toFixed(0)} KB</div></div>
-        <select class="pdf-type-sel">
-          <option>Annual Report</option><option>Press Release</option>
-          <option>Research Paper</option><option>Other</option>
-        </select>
-        <button class="source-remove">×</button>`;
-      card.querySelector('.source-remove').addEventListener('click', () => {
-        formState.step3.manualPDFs = formState.step3.manualPDFs.filter(f => f.name !== file.name);
-        card.remove(); _updateCount3();
-      });
-      pdfList.appendChild(card);
-    });
-  }
-
-  const avList = document.getElementById('s3-av-list');
-  if (avList) {
-    avList.innerHTML = '';
-    formState.step3.audioVideoFiles.forEach(file => {
-      const type = _getAvType(file.name);
-      const iconName = type === 'Video' ? 'video' : 'mic';
-      const card = document.createElement('div');
-      card.className = 'pdf-card';
-      card.innerHTML = `
-        <div class="pdf-icon"><i data-lucide="${iconName}"></i></div>
-        <div><div class="pdf-name">${file.name}</div><div class="pdf-size">${(file.size/1024).toFixed(0)} KB</div></div>
-        <span class="source-badge-type type-report">${type}</span>
-        <button class="source-remove">×</button>`;
-      card.querySelector('.source-remove').addEventListener('click', () => {
-        formState.step3.audioVideoFiles = formState.step3.audioVideoFiles.filter(f => f.name !== file.name);
-        card.remove(); _updateCount3();
-      });
-      avList.appendChild(card);
-    });
-  }
-
-  const trList = document.getElementById('s3-tr-list');
-  if (trList) {
-    trList.innerHTML = '';
-    formState.step3.transcriptFiles.forEach(file => {
-      const card = document.createElement('div');
-      card.className = 'pdf-card';
-      card.innerHTML = `
-        <div class="pdf-icon"><i data-lucide="file-text"></i></div>
-        <div><div class="pdf-name">${file.name}</div><div class="pdf-size">${(file.size/1024).toFixed(0)} KB</div></div>
-        <select class="pdf-type-sel">
-          <option>Interview Transcript</option><option>Earnings Call</option>
-          <option>Press Briefing</option><option>Other</option>
-        </select>
-        <button class="source-remove">×</button>`;
-      card.querySelector('.source-remove').addEventListener('click', () => {
-        formState.step3.transcriptFiles = formState.step3.transcriptFiles.filter(f => f.name !== file.name);
-        card.remove(); _updateCount3();
-      });
-      trList.appendChild(card);
-    });
-  }
+  Object.keys(FILE_LISTS).forEach(key => formState.step3[key].forEach(f => _showFile3(key, f)));
 
   _checkLimit();
   lucide.createIcons();
@@ -307,5 +212,5 @@ function _updateCount3() {
   const av = formState.step3.audioVideoFiles.length;
   const tr = formState.step3.transcriptFiles.length;
   document.getElementById('s3-count').textContent =
-    `Total sources: ${u} URL${u !== 1 ? 's' : ''}, ${p} PDF${p !== 1 ? 's' : ''}, ${av} audio/video, ${tr} transcript${tr !== 1 ? 's' : ''}`;
+    `Total sources: ${u} URL${u !== 1 ? 's' : ''}, ${p} document${p !== 1 ? 's' : ''}, ${av} audio/video, ${tr} transcript${tr !== 1 ? 's' : ''}`;
 }

@@ -1,29 +1,61 @@
 # retriever.py — Single responsibility: ChromaDB semantic search
 
-import chromadb
-from sentence_transformers import SentenceTransformer
-from .config import CHROMA_PATH, CHROMA_COLLECTION, EMBED_MODEL
+import os
+import shutil
+import tempfile
+import threading
 
-client = chromadb.PersistentClient(path=CHROMA_PATH)
-collection = client.get_or_create_collection(CHROMA_COLLECTION)
-embed_model = SentenceTransformer(EMBED_MODEL)
+from . import config
 
-def retrieve(query_text: str, n_results: int = 3) -> str:
-    """
-    Query ChromaDB with semantic search.
-    Returns top-N matching case study chunks as a single string.
-    Uses all-MiniLM-L6-v2 to match build_index.py embedding model.
-    """
+_lock = threading.Lock()
+_collection = None
+_embed_model = None
+
+
+def _load():
+    """Load lazily so the API can start (and /health can answer) immediately."""
+    global _collection, _embed_model
+    with _lock:
+        if _collection is None:
+            import chromadb
+            from chromadb.config import Settings
+            from sentence_transformers import SentenceTransformer
+
+            model = SentenceTransformer(config.EMBED_MODEL)
+            # Chroma writes to its folder even when only reading, so work on a copy.
+            workdir = os.path.join(tempfile.mkdtemp(prefix="caseiq-chroma-"), "db")
+            shutil.copytree(config.CHROMA_PATH, workdir)
+            client = chromadb.PersistentClient(path=workdir, settings=Settings(anonymized_telemetry=False))
+            _collection = client.get_collection(config.CHROMA_COLLECTION)
+            _embed_model = model
+    return _collection, _embed_model
+
+
+def warm_up() -> None:
+    try:
+        _load()
+        print("[retriever] case library ready")
+    except Exception as e:
+        print(f"[retriever] case library unavailable: {type(e).__name__}: {e}")
+
+
+def is_ready() -> bool:
+    return _collection is not None
+
+
+def retrieve(query_text: str, n_results: int = 3) -> list[dict]:
+    """Return the closest case-library entries as [{title, company, text}]."""
     if not query_text or not query_text.strip():
-        return ""
-
-    embedding = embed_model.encode(query_text).tolist()
+        return []
+    collection, model = _load()
     results = collection.query(
-        query_embeddings=[embedding],
-        n_results=min(n_results, collection.count())
+        query_embeddings=[model.encode(query_text).tolist()],
+        # Ask for extra: about a quarter of the library is unfilled template text.
+        n_results=min(n_results * 4, collection.count()),
     )
-
-    if not results or not results['documents'] or not results['documents'][0]:
-        return ""
-
-    return " ".join(results['documents'][0])
+    found = []
+    for text, meta in zip(results["documents"][0], results["metadatas"][0]):
+        if "[Insert" in text:
+            continue
+        found.append({"title": meta.get("title", "Case"), "company": meta.get("company", ""), "text": text})
+    return found[:n_results]

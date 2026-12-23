@@ -5,3 +5,8 @@ __pycache__/
 *.pyc
 .DS_Store
 outputs/
+.env
+.pytest_cache/
+.vercel/
+# Written by the Vercel build
+scripts/runtime-config.js

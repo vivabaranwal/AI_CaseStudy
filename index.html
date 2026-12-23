@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>CaseIQ — AI Case Study Generator | SRM Q Club</title>
-  <meta name="description" content="CaseIQ converts company research into publisher-grade IFQM-structured business case studies using AI. Built by SRM Q Club." />
+  <meta name="description" content="CaseIQ turns company research into structured business case studies and checks them against your sources. Built by SRM Q Club." />
 
   <!-- Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -12,7 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;700;800&family=Inter:wght@400;500&display=swap" rel="stylesheet" />
 
   <!-- Lucide Icons -->
-  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+  <script src="scripts/vendor/lucide-1.96.0.min.js"></script>
 
   <!-- Design System -->
   <link rel="stylesheet" href="styles/base.css" />
@@ -42,6 +42,8 @@
 
 <!-- ═══ Confetti Canvas ═══════════════════════════════════ -->
 <canvas id="confetti-canvas"></canvas>
+
+<div id="server-banner" class="server-banner" role="status" hidden></div>
 
 <!-- ═══ Navbar ═════════════════════════════════════════════ -->
 <nav class="navbar">
@@ -99,7 +101,9 @@
 <div class="screen" id="screen-8"></div>
 
 <!-- ═══ Entry Point ═══════════════════════════════════════ -->
-<script type="module" src="scripts/main.js?v=2"></script>
+<!-- Written by the Vercel build; absent in local development. -->
+<script src="scripts/runtime-config.js"></script>
+<script type="module" src="scripts/main.js"></script>
 
 <!-- ═══ Modal Overlay ═════════════════════════════════════ -->
 <div id="case-modal-overlay" class="modal-overlay" style="display:none;">
@@ -111,8 +115,7 @@
         <div id="modal-case-content" class="modal-body"></div>
         <div class="modal-footer">
             <p class="modal-cache-note">
-                ⚠️ This preview is stored in memory only. 
-                It will be cleared if you reload the page.
+                This preview is cleared if you reload the page.
             </p>
         </div>
     </div>

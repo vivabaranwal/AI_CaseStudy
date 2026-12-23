@@ -4,7 +4,7 @@ import { showScreen } from '../router.js';
 
 const PREFS = [
   { key: 'caseLength', label: 'Case Length', type: 'seg', desc: 'Longer cases include more detailed analysis and extra sub-sections.',
-    opts: [{v:'short',l:'Short (8 pages)'},{v:'standard',l:'Standard (15 pages)'},{v:'long',l:'Long (20+ pages)'}] },
+    opts: [{v:'short',l:'Short (4–6 pages)'},{v:'standard',l:'Standard (14–16 pages)'},{v:'long',l:'Long (20–24 pages)'}] },
   { key: 'tone', label: 'Tone', type: 'pills', desc: 'Select the writing style and voice for your case study.',
     opts: [{v:'academic',l:'Academic'},{v:'semi-academic',l:'Semi-Academic'},{v:'consulting',l:'Consulting'},{v:'business-style',l:'Business Style'},{v:'none',l:'None'}] },
   { key: 'includeTeachingNote', label: 'Include Teaching Note?', type: 'toggle',
@@ -19,7 +19,7 @@ const PREFS = [
       { label: 'MLA 9th Edition', value: 'mla' }
     ] },
   { key: 'sectionApproval', label: 'Review Before Export', type: 'toggle',
-    desc: 'Stop at the preview screen to read the case study before downloading. Turn off to go straight to export options.' },
+    desc: 'Stop at the review screen to see how the case study was checked before downloading. Turn off to go straight to export options.' },
   { key: 'hookStyle', label: 'Opening Hook Style', type: 'pills', desc: 'Cinematic: in-the-room moment. Statistical: striking number. Question: provocation.',
     opts: [{v:'cinematic',l:'Cinematic'},{v:'statistical',l:'Statistical'},{v:'question',l:'Question'}] },
   { key: 'language', label: 'Language', type: 'select', desc: 'Language and register of the generated case study.',
@@ -33,7 +33,7 @@ export function initScreen4() {
       <h2 style="margin-bottom:28px">Preferences</h2>
       <div class="prefs-grid" id="s4-grid"></div>
       <div class="action-row">
-        <button class="btn-back" onclick="goBack()">
+        <button class="btn-back" data-action="back">
           <i data-lucide="arrow-left"></i> Back
         </button>
         <button class="btn-primary" id="s4-next">

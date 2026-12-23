@@ -14,7 +14,7 @@ export function initScreen1() {
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; flex-wrap:wrap; gap:12px;">
         <div class="label-rose" style="margin-bottom:0">Tell us about the company</div>
         <button class="btn-outline" id="s1-autofill-btn" style="padding: 6px 12px; font-size: 13px; height: auto; display: inline-flex; align-items: center; gap: 4px;">
-          <i data-lucide="sparkles" style="width:14px; height:14px;"></i> Autofill Mock Data
+          <i data-lucide="sparkles" style="width:14px; height:14px;"></i> Try a sample company
         </button>
       </div>
       <div class="two-col">
@@ -22,7 +22,7 @@ export function initScreen1() {
         <div>
           <div class="form-group">
             <label class="form-label">Company Name <span class="required-star">*</span></label>
-            <input id="s1-name" class="form-input" type="text" placeholder="e.g. Zomato, Infosys, Tata Motors" autocomplete="off" />
+            <input id="s1-name" class="form-input" type="text" maxlength="120" placeholder="e.g. Zomato, Infosys, Tata Motors" autocomplete="off" />
           </div>
           <div class="form-group">
             <label class="form-label">Industry</label>
@@ -41,7 +41,7 @@ export function initScreen1() {
           </div>
 
           <div class="action-row">
-            <button class="btn-back" onclick="goBack()"><i data-lucide="arrow-left"></i> Back</button>
+            <button class="btn-back" data-action="back"><i data-lucide="arrow-left"></i> Back</button>
             <button class="btn-primary" id="s1-next" disabled>
               Next: The Challenge <i data-lucide="arrow-right"></i>
             </button>
@@ -100,17 +100,16 @@ function _bind1() {
       // 1. Set formState inputs
       formState.step1.companyName = "Zomato";
       formState.step1.industry = "E-Commerce";
-      formState.step1.timePeriodFrom = "2023";
+      formState.step1.timePeriodFrom = "2022";
       formState.step1.timePeriodTo = "2024";
 
-      formState.step2.challengeText = "Blinkit's dark stores in Tier 2 cities — Indore, Bhopal, Jaipur, Lucknow — were burning through ₹180 crore a quarter with no path to profitability in sight. Zomato had to decide whether to consolidate footprint or invest further.";
+      formState.step2.challengeText = "In 2022 Zomato, an Indian food delivery company, acquired the quick-commerce company Blinkit (formerly Grofers). Zomato's leaders had to decide how far to invest in ten-minute grocery delivery while also working towards profitability.";
       formState.step2.protagonistName = "Deepinder Goyal";
       formState.step2.protagonistTitle = "CEO & Co-Founder";
 
       formState.step3.manualURLs = [
-        "https://ir.zomato.com/annual-reports",
-        "https://ir.zomato.com/investor-presentations",
-        "https://yourstory.com/2024/01/deepinder-goyal-zomato-blinkit-strategy"
+        "https://en.wikipedia.org/wiki/Zomato",
+        "https://en.wikipedia.org/wiki/Blinkit"
       ];
       formState.step3.manualPDFs = [];
       formState.step3.audioVideoFiles = [];
@@ -120,7 +119,7 @@ function _bind1() {
       formState.step4.tone = "academic";
       formState.step4.includeTeachingNote = true;
       formState.step4.citationStyle = "apa7";
-      formState.step4.sectionApproval = false;
+      formState.step4.sectionApproval = true;
       formState.step4.hookStyle = "cinematic";
       formState.step4.language = "english-academic";
 
@@ -133,7 +132,7 @@ function _bind1() {
       // 3. Show visually stunning success notification toast
       const toast = document.createElement('div');
       toast.style.cssText = 'position:fixed; bottom:24px; right:24px; background:linear-gradient(135deg, #f4a7b9, #f7c3cf); color:#1a1a2e; padding:16px 28px; border-radius:12px; font-weight:700; font-family:var(--font-heading); font-size:14px; box-shadow:0 8px 32px rgba(244,167,185,0.3); z-index:9999; display:flex; align-items:center; gap:10px; border: 1px solid rgba(255,255,255,0.2); transform:translateY(100px); opacity:0; transition:all 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);';
-      toast.innerHTML = '<i data-lucide="sparkles" style="color:#d13b63"></i> Zomato case study mock data loaded successfully!';
+      toast.innerHTML = '<i data-lucide="sparkles" style="color:#d13b63"></i> Sample company filled in';
       document.body.appendChild(toast);
       
       if (window.lucide) lucide.createIcons({node: toast});
