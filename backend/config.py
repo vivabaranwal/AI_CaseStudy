@@ -46,7 +46,8 @@ ALLOW_MOCK_FALLBACK = _flag("ALLOW_MOCK_FALLBACK") and not IS_PRODUCTION
 # ChromaDB
 CHROMA_PATH = os.path.join(PROJECT_ROOT, "data", "embeddings")
 CHROMA_COLLECTION = "case_studies"
-EMBED_MODEL = os.environ.get("EMBED_MODEL", "").strip() or "all-MiniLM-L6-v2"
+# Folder holding onnx/model.onnx. Unset: Chroma's cache, downloaded on first use.
+EMBED_MODEL_DIR = os.environ.get("EMBED_MODEL_DIR", "").strip()
 
 # Uploads
 MB = 1024 * 1024
