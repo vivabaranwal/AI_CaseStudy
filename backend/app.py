@@ -25,7 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException
 
-from . import config, extraction, jobs, retriever, storage
+from . import config, extraction, heavy, jobs, retriever, storage
 from .errors import UserFacingError
 from .exporter import download_name
 from .llm import KEY_MISSING
@@ -248,7 +248,7 @@ def _base64(path: str) -> str | None:
         return base64.b64encode(f.read()).decode()
 
 
-NOT_FOUND = "This case study no longer exists. Files are deleted after 24 hours. Please generate it again."
+NOT_FOUND = "This case study no longer exists. Files are deleted after 24 hours, or when the server restarts. Please generate it again."
 
 
 @app.get("/cases/{case_id}")
@@ -277,30 +277,32 @@ def _soffice() -> str | None:
     return shutil.which("soffice") or shutil.which("libreoffice")
 
 
-_pdf_lock = threading.Lock()  # LibreOffice is heavy: one conversion at a time
-
-
 def _convert_to_pdf(folder: str) -> str:
     """Convert the case's Word file with LibreOffice. The result is reused."""
     pdf_path = os.path.join(folder, storage.CASE_FILE.replace(".docx", ".pdf"))
+    if os.path.exists(pdf_path):
+        return pdf_path
     soffice = _soffice()
     if not soffice:
         raise UserFacingError("PDF export is not available on this server. Download the Word file instead.",
                               "pdf_unavailable", 503)
-    with _pdf_lock:
-        if not os.path.exists(pdf_path):
-            # A private, throwaway profile: parallel or crashed runs cannot block each other.
-            with tempfile.TemporaryDirectory(prefix="caseiq-lo-") as profile:
-                try:
-                    subprocess.run(
-                        [soffice, f"-env:UserInstallation=file://{profile}", "--headless", "--norestore",
-                         "--convert-to", "pdf", "--outdir", folder, os.path.join(folder, storage.CASE_FILE)],
-                        check=True, capture_output=True, timeout=120)
-                except subprocess.SubprocessError as e:
-                    print(f"[app] PDF conversion failed: {type(e).__name__}")
-            if not os.path.exists(pdf_path):
-                raise UserFacingError("The PDF could not be created. Download the Word file instead.",
-                                      "pdf_failed", 500)
+    # A private, throwaway folder: crashed runs cannot block later ones, and a
+    # half-written PDF is never served.
+    with tempfile.TemporaryDirectory(prefix="caseiq-lo-") as work:
+        try:
+            heavy.run([soffice, f"-env:UserInstallation=file://{work}/profile", "--headless", "--norestore",
+                       "--convert-to", "pdf", "--outdir", work, os.path.join(folder, storage.CASE_FILE)],
+                      timeout=config.PDF_TIMEOUT_S, wait=config.PDF_WAIT_S)
+        except (heavy.Busy, heavy.Killed, subprocess.TimeoutExpired) as e:
+            print(f"[app] PDF conversion refused or stopped: {type(e).__name__}")
+            raise UserFacingError("PDF export is busy, try again in a minute. The Word file still works.",
+                                  "pdf_busy", 503) from None
+        made = os.path.join(work, os.path.basename(pdf_path))
+        if not os.path.exists(made):
+            raise UserFacingError("The PDF could not be created. Download the Word file instead.",
+                                  "pdf_failed", 500)
+        shutil.copyfile(made, pdf_path + ".part")
+        os.replace(pdf_path + ".part", pdf_path)
     return pdf_path
 
 

@@ -10,6 +10,7 @@ from .config import MAX_DOC_CHARS, MAX_IMAGE_PIXELS, MAX_OCR_PAGES, MAX_PDF_PAGE
 MAX_UNZIPPED_BYTES = 100 * 1024 * 1024
 MEMORY_LIMIT_BYTES = 2 * 1024 ** 3
 MIN_TEXT_CHARS = 20
+OCR_TIMEOUT_S = 90  # per page; a page takes about 27 s on Render's free 0.1 CPU
 
 
 class Unreadable(Exception):
@@ -19,7 +20,7 @@ class Unreadable(Exception):
 def _ocr(image) -> str:
     import pytesseract
     try:
-        return pytesseract.image_to_string(image, lang="eng", timeout=30).strip()
+        return pytesseract.image_to_string(image, lang="eng", timeout=OCR_TIMEOUT_S).strip()
     except pytesseract.TesseractNotFoundError:
         raise Unreadable("this is a scan or photo, and text recognition is not available on this server.")
     except RuntimeError:
@@ -73,9 +74,11 @@ def _image(path: str) -> dict:
             # The header is enough to know the size; nothing is decoded yet.
             if image.width * image.height > MAX_IMAGE_PIXELS:
                 raise Unreadable("this image is too large. Use one under 40 megapixels.")
-            image = ImageOps.exif_transpose(image).convert("RGB")
+            # Shrink first: every later step makes another copy.
+            if image.mode not in ("RGB", "L"):
+                image = image.convert("RGB")
             image.thumbnail((3000, 3000))
-            text = _ocr(image)
+            text = _ocr(ImageOps.exif_transpose(image).convert("RGB"))
     except Image.DecompressionBombError:
         raise Unreadable("this image is too large. Use one under 40 megapixels.")
     except (UnidentifiedImageError, OSError, SyntaxError, ValueError):

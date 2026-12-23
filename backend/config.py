@@ -58,7 +58,11 @@ MAX_JSON_BYTES = 16 * 1024          # /export-pdf body
 MAX_PDF_PAGES = _int("MAX_PDF_PAGES", 30)
 MAX_OCR_PAGES = 10
 MAX_IMAGE_PIXELS = 40_000_000
-EXTRACT_TIMEOUT_S = 120             # per file, in a separate process
+EXTRACT_TIMEOUT_S = 400             # per file, in a separate process; 10 scanned pages on 0.1 CPU
+
+# PDF export. Together they stay below nginx's proxy_read_timeout (180 s).
+PDF_WAIT_S = 20                     # for another conversion or file to finish
+PDF_TIMEOUT_S = 150
 
 # Context given to the model
 MAX_URLS = 10
