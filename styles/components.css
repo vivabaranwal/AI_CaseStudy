@@ -185,7 +185,6 @@
   border-radius: var(--radius-md); padding: 10px 14px;
   margin-top: 8px; animation: fadeSlideUp 0.25s ease;
 }
-.source-favicon { width: 18px; height: 18px; object-fit: contain; flex-shrink: 0; }
 .source-url { font-size: 13px; color: var(--color-text-muted); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .source-badge-type {
   font-size: 10px; font-weight: 600; padding: 2px 8px;
@@ -296,3 +295,40 @@
 #confetti-canvas { position: fixed; inset: 0; pointer-events: none; z-index: 999; }
 
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* ── Server status banner ─────────────────────────────────── */
+.server-banner {
+  position: relative; z-index: 150; padding: 10px 20px; text-align: center; font-size: 13px;
+  background: var(--color-amber-dim); color: var(--color-amber);
+  border-bottom: 0.5px solid var(--color-amber);
+}
+.server-banner[hidden] { display: none; }
+
+/* ── "How this was checked" panel ─────────────────────────── */
+.check-panel {
+  width: 100%; max-width: 680px; margin: 0 auto 28px; padding: 24px; text-align: left;
+  background: var(--color-surface); border: 0.5px solid var(--color-border);
+  border-radius: var(--radius-lg); position: relative; z-index: 1; overflow-wrap: anywhere;
+}
+.check-panel ul { list-style: none; }
+.check-summary { font-size: 14px; margin: 6px 0 16px; }
+.check-stage {
+  display: grid; grid-template-columns: 24px 1fr auto; gap: 10px;
+  padding: 8px 0; font-size: 14px; line-height: 1.5;
+}
+.check-icon { color: var(--color-success); font-weight: 700; }
+.check-stage.skipped .check-icon { color: var(--color-text-muted); }
+.check-stage.partial .check-icon, .check-stage.failed .check-icon { color: var(--color-amber); }
+.check-detail, .check-time, .check-note, .check-sources { font-size: 13px; color: var(--color-text-muted); }
+.check-panel details { margin-top: 12px; border-top: 0.5px solid var(--color-border); padding-top: 12px; }
+.check-panel summary { cursor: pointer; font-size: 14px; font-weight: 500; }
+.check-panel details ul { max-height: 300px; overflow-y: auto; margin-top: 8px; }
+.check-issue { display: grid; grid-template-columns: 74px 1fr; gap: 10px; padding: 8px 0; font-size: 13px; line-height: 1.5; }
+.check-tag {
+  align-self: start; text-align: center; font-size: 11px; padding: 2px 8px; border-radius: var(--radius-full);
+  background: var(--color-amber-dim); color: var(--color-amber);
+}
+.check-tag.fixed { background: var(--color-success-dim); color: var(--color-success); }
+.check-tag.high  { background: var(--color-accent-dim); color: var(--color-accent); }
+.check-note { margin-top: 14px; }
+.export-msg { min-height: 20px; margin-bottom: 16px; font-size: 13px; color: var(--color-amber); position: relative; z-index: 1; }
