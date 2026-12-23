@@ -2,7 +2,7 @@ name: Tests
 
 on:
   push:
-    branches: [main, deploy-ready]
+    branches: [main]
   pull_request:
 
 permissions:
@@ -38,4 +38,4 @@ jobs:
       - name: Production build
         run: node scripts/write-runtime-config.mjs
         env:
-          CASEIQ_API_URL: https://example-space.hf.space
+          CASEIQ_API_URL: https://example.onrender.com

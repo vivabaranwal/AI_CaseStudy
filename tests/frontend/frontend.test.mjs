@@ -15,9 +15,9 @@ function build(url) {
 }
 
 test('the build writes the API address', () => {
-  assert.equal(build('https://a-b.hf.space/'), 'window.CASEIQ_API_URL = "https://a-b.hf.space";\n');
+  assert.equal(build('https://a-b.onrender.com/'), 'window.CASEIQ_API_URL = "https://a-b.onrender.com";\n');
   assert.equal(build(''), 'window.CASEIQ_API_URL = "";\n');
-  assert.throws(() => build('http://a-b.hf.space'));
+  assert.throws(() => build('http://a-b.onrender.com'));
   assert.throws(() => build('nonsense'));
 });
 
@@ -52,4 +52,34 @@ test('BibTeX lists links and references without inventing years', async () => {
   assert.match(bib, /@online\{wikipedia2/);
   assert.match(bib, /year {2}= \{2023\}/);
   assert.equal(bib.match(/@/g).length, 3);
+});
+
+test('the CSP allows both possible API hosts', () => {
+  const { headers } = JSON.parse(readFileSync(join(root, 'vercel.json'), 'utf8'));
+  const csp = headers[0].headers.find(h => h.key === 'Content-Security-Policy').value;
+  assert.match(csp, /connect-src 'self' https:\/\/\*\.hf\.space https:\/\/\*\.onrender\.com;/);
+});
+
+test('the banner waits 90 seconds for a cold start, then gives up', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const banner = { hidden: true };
+  globalThis.window = { CASEIQ_API_URL: 'https://a-b.onrender.com' };
+  globalThis.document = { getElementById: () => banner };
+  t.mock.method(globalThis, 'fetch', async () => { throw new TypeError('asleep'); });
+  const { checkServer } = await import(join(root, 'scripts/serverBanner.js'));
+  const pass = async seconds => {
+    for (let i = 0; i < seconds; i++) {
+      t.mock.timers.tick(1000);
+      await new Promise(resolve => setImmediate(resolve));
+    }
+  };
+
+  let finished = false;
+  const done = checkServer().then(() => { finished = true; });
+  await pass(85);
+  assert.match(banner.textContent, /Waking up the server/);
+  assert.equal(finished, false);
+  await pass(10);
+  await done;
+  assert.match(banner.textContent, /not responding/);
 });
