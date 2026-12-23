@@ -1,13 +1,16 @@
-# Frontend deploy only needs index.html, scripts/, styles/
+# The frontend is only index.html, scripts/ and styles/
+.github/
+Dockerfile
+archive/
 backend/
 data/
-archive/
-outputs/
-notebooks/
-tools/
+deploy/
 mock/
+notebooks/
+outputs/
+tests/
+tools/
 .venv/
-requirements.txt
-render.yaml
-*.pyc
-__pycache__/
+requirements*.txt
+pytest.ini
+*.md
