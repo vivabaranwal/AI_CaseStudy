@@ -1,0 +1,29 @@
+# Render Blueprint: Render -> New -> Blueprint. See DEPLOY.md.
+services:
+  - type: web
+    name: caseiq-api
+    runtime: docker
+    plan: free
+    region: singapore # cannot be changed later
+    branch: main
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    # Rebuild only when something in the image changes, not for frontend edits.
+    buildFilter:
+      paths:
+        - Dockerfile
+        - .dockerignore
+        - requirements.txt
+        - backend/**
+        - data/embeddings/**
+        - mock/**
+        - deploy/*
+        - render.yaml
+    # sync: false = Render asks for the value, so none is stored in this file.
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: CORS_ORIGIN_REGEX
+        sync: false
