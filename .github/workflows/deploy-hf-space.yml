@@ -40,10 +40,10 @@ jobs:
           set -euo pipefail
           space="$(mktemp -d)"
           mkdir -p "$space/data" "$space/deploy"
-          cp Dockerfile .dockerignore requirements-base.txt requirements.txt "$space/"
+          cp Dockerfile .dockerignore requirements.txt "$space/"
           cp -r backend mock "$space/"
           cp -r data/embeddings "$space/data/"
-          cp -r deploy/hf-space "$space/deploy/"
+          cp deploy/nginx.conf deploy/start.sh "$space/deploy/"
           cp deploy/hf-space/README.md "$space/README.md"
 
           cd "$space"
