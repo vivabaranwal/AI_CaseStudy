@@ -1,5 +1,5 @@
-# Tests replace the embedding model and Gemini, so torch is not needed here.
--r requirements-base.txt
+# Tests replace the embedding model and Gemini, so they need no download.
+-r requirements.txt
 pytest==9.2.0
 httpx==0.28.1
 reportlab==5.2.0

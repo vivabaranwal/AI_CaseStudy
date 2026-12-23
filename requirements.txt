@@ -1,7 +1,20 @@
--r requirements-base.txt
-
-# CPU-only torch: avoids pulling the multi-GB CUDA build.
---extra-index-url https://download.pytorch.org/whl/cpu
-torch==2.13.0+cpu; sys_platform == "linux"
-torch==2.13.0; sys_platform != "linux"
-sentence-transformers==5.6.0
+# Everything the API needs. LibreOffice and Tesseract come from the Dockerfile.
+fastapi==0.138.2
+starlette==1.11.2
+uvicorn[standard]==0.49.0
+pydantic==2.14.4
+python-multipart==0.0.32
+python-dotenv==1.2.2
+limits==5.8.0
+langgraph==1.3.6
+openai==2.44.0
+chromadb==1.5.9
+# Used by chromadb's ONNX embedding function, which does not work with tokenizers 1.0.
+onnxruntime==1.32.0
+tokenizers==0.23.3
+beautifulsoup4==4.15.0
+soupsieve==4.0.0
+python-docx==1.2.0
+pypdfium2==5.16.0
+pillow==13.0.0
+pytesseract==0.3.13
