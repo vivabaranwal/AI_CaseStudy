@@ -1,14 +1,11 @@
 # exporter.py — Professional academic case study formatter
 
 from docx import Document
-from docx.shared import Pt, RGBColor, Inches, Twips
+from docx.shared import Pt, RGBColor, Inches
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml.ns import qn
 from docx.oxml import OxmlElement
-import os
 import re
-from datetime import datetime
-from .config import OUTPUTS_DIR
 
 SECTION_HEADERS = [
     'BACKGROUND',
@@ -37,8 +34,95 @@ SECTION_HEADERS = [
     'DISCUSSION QUESTIONS',
     'EXHIBITS',
     'TEACHING NOTE',
-    'REFERENCES'
+    'REFERENCES',
+    'WORKS CITED',
+    'BIBLIOGRAPHY',
+    'SOURCES'
 ]
+
+TEACHING_HEADERS = [
+    'LEARNING OUTCOMES',
+    'DISCUSSION QUESTIONS',
+    'TEACHING PLAN',
+    'KEY CONCEPTS',
+    'SUGGESTED FURTHER READING',
+    'SYNOPSIS',
+    'ANALYSIS',
+    'CLASSROOM GUIDANCE'
+]
+
+
+def xml_safe(text: str) -> str:
+    """Remove control characters that Word files cannot contain."""
+    return re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]', '', text)
+
+
+def download_name(company_name: str, suffix: str) -> str:
+    """Filename offered to the browser. Files on disk never use it."""
+    safe = re.sub(r'[^\w-]+', '_', company_name, flags=re.ASCII).strip('_')[:60]
+    return f"{safe or 'case'}_{suffix}"
+
+
+def _clean_line(line: str) -> str:
+    """Strip markdown the model may add despite the prompt."""
+    line = re.sub(r'^#{1,6}\s*', '', line.strip())
+    line = re.sub(r'\*\*(.*?)\*\*', r'\1', line)
+    line = re.sub(r'\*(.*?)\*', r'\1', line)
+    line = re.sub(r'<[^>]+>', '', line).strip()
+    return '' if re.fullmatch(r'[-*_=]{3,}', line) else line
+
+
+def _add_heading(doc, name):
+    p = doc.add_paragraph()
+    p.paragraph_format.space_before = Pt(14)
+    p.paragraph_format.space_after = Pt(4)
+    r = p.add_run(name)
+    r.font.name = 'Times New Roman'
+    r.font.size = Pt(12)
+    r.font.bold = True
+    r.font.underline = True
+    r.font.color.rgb = RGBColor(0x8B, 0x00, 0x00)
+
+
+def _add_item(doc, text):
+    p = doc.add_paragraph()
+    p.paragraph_format.space_before = Pt(1)
+    p.paragraph_format.space_after = Pt(3)
+    p.paragraph_format.left_indent = Inches(0.25)
+    r = p.add_run(text)
+    r.font.name = 'Times New Roman'
+    r.font.size = Pt(11)
+
+
+def _add_body(doc, text):
+    p = doc.add_paragraph()
+    p.paragraph_format.space_before = Pt(0)
+    p.paragraph_format.space_after = Pt(6)
+    p.paragraph_format.first_line_indent = Inches(0.3)
+    p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    r = p.add_run(text)
+    r.font.name = 'Times New Roman'
+    r.font.size = Pt(11)
+    r.font.color.rgb = RGBColor(0x1A, 0x1A, 0x1A)
+
+
+def _render(doc, text, headers):
+    for line in xml_safe(text).split('\n'):
+        line = _clean_line(line)
+        if not line:
+            continue
+        header, _, rest = line.partition(':')
+        if header.strip().upper() in headers:
+            _add_heading(doc, header.strip().upper())
+            line = rest.strip()  # text on the same line as the header
+            if not line:
+                continue
+        if re.match(r'[•*-]\s*', line):
+            _add_item(doc, '• ' + line.lstrip('•*- '))
+        elif re.match(r'\d{1,3}[.)]\s', line):
+            _add_item(doc, line)  # keep question and footnote numbers
+        else:
+            _add_body(doc, line)
 
 def add_horizontal_rule(doc):
     p = doc.add_paragraph()
@@ -55,7 +139,8 @@ def add_horizontal_rule(doc):
     pPr.append(pBdr)
     return p
 
-def export(company_name: str, case_text: str, citation_style: str = 'apa7') -> str:
+def export(company_name: str, case_text: str, citation_style: str, path: str) -> None:
+    company_name = xml_safe(company_name)
     doc = Document()
 
     # Page setup
@@ -131,64 +216,7 @@ def export(company_name: str, case_text: str, citation_style: str = 'apa7') -> s
     spacer.paragraph_format.space_before = Pt(6)
     spacer.paragraph_format.space_after = Pt(0)
 
-    # Parse case text line by line
-    lines = case_text.split('\n')
-
-    for line in lines:
-        line = line.strip()
-        if not line:
-            continue
-
-        # Clean markdown artifacts
-        clean_line = re.sub(r'^#{1,6}\s*', '', line)
-        clean_line = re.sub(r'\*\*(.*?)\*\*', r'\1', clean_line)
-        clean_line = re.sub(r'\*(.*?)\*', r'\1', clean_line)
-        clean_line = re.sub(r'<[^>]+>', '', clean_line)
-        clean_line = clean_line.strip()
-
-        if not clean_line:
-            continue
-
-        # Check for section header
-        is_header = False
-        for header_name in SECTION_HEADERS:
-            line_upper = clean_line.upper()
-            if line_upper == header_name or line_upper.startswith(header_name + ':'):
-                heading_para = doc.add_paragraph()
-                heading_para.paragraph_format.space_before = Pt(14)
-                heading_para.paragraph_format.space_after = Pt(4)
-                heading_run = heading_para.add_run(header_name)
-                heading_run.font.name = 'Times New Roman'
-                heading_run.font.size = Pt(12)
-                heading_run.font.bold = True
-                heading_run.font.underline = True
-                heading_run.font.color.rgb = RGBColor(0x8B, 0x00, 0x00)
-                is_header = True
-                break
-
-        if not is_header:
-            # Bullet point
-            if clean_line.startswith(('•', '*', '-')):
-                bullet_text = clean_line.lstrip('•*- ').strip()
-                bullet_para = doc.add_paragraph()
-                bullet_para.paragraph_format.space_before = Pt(1)
-                bullet_para.paragraph_format.space_after = Pt(1)
-                bullet_para.paragraph_format.left_indent = Inches(0.25)
-                bullet_run = bullet_para.add_run(f'• {bullet_text}')
-                bullet_run.font.name = 'Times New Roman'
-                bullet_run.font.size = Pt(11)
-
-            else:
-                # Regular body paragraph
-                body_para = doc.add_paragraph()
-                body_para.paragraph_format.space_before = Pt(0)
-                body_para.paragraph_format.space_after = Pt(6)
-                body_para.paragraph_format.first_line_indent = Inches(0.3)
-                body_para.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-                body_run = body_para.add_run(clean_line)
-                body_run.font.name = 'Times New Roman'
-                body_run.font.size = Pt(11)
-                body_run.font.color.rgb = RGBColor(0x1A, 0x1A, 0x1A)
+    _render(doc, case_text, SECTION_HEADERS)
 
     # Footer rule
     doc.add_paragraph('')
@@ -208,25 +236,20 @@ def export(company_name: str, case_text: str, citation_style: str = 'apa7') -> s
         r.font.italic = True
         r.font.color.rgb = RGBColor(0xAA, 0xAA, 0xAA)
 
-    # Save — timestamp suffix prevents Windows file-lock errors on repeated generation
-    os.makedirs(OUTPUTS_DIR, exist_ok=True)
-    safe_name = re.sub(r'[^\w\s-]', '', company_name).strip().replace(' ', '_')
-    timestamp = datetime.now().strftime("%H%M%S")
-    path = os.path.join(OUTPUTS_DIR, f'{safe_name}_{timestamp}_case_study.docx')
     doc.save(path)
-    print(f"[exporter] Saved: {path}")
-    return path
 
 
 def export_teaching_note(
     company_name: str,
     teaching_content: str,
-    citation_style: str = 'apa7'
-) -> str:
+    citation_style: str,
+    path: str
+) -> None:
     """
     Export teaching note as a clean Word document.
     Uses only basic python-docx operations — no custom XML — to avoid corruption.
     """
+    company_name = xml_safe(company_name)
     doc = Document()
 
     # Page setup
@@ -257,69 +280,7 @@ def export_teaching_note(
     sub_run.font.italic = True
     sub_run.font.color.rgb = RGBColor(0x88, 0x88, 0x88)
 
-    # Parse and render teaching note content
-    TEACHING_HEADERS = [
-        'LEARNING OUTCOMES',
-        'DISCUSSION QUESTIONS',
-        'TEACHING PLAN',
-        'KEY CONCEPTS',
-        'SUGGESTED FURTHER READING',
-        'SYNOPSIS',
-        'CLASSROOM GUIDANCE'
-    ]
-
-    lines = teaching_content.split('\n')
-    for line in lines:
-        line = line.strip()
-        if not line:
-            continue
-
-        # Clean markdown
-        clean = re.sub(r'^#{1,6}\s*', '', line)
-        clean = re.sub(r'\*\*(.*?)\*\*', r'\1', clean)
-        clean = re.sub(r'\*(.*?)\*', r'\1', clean)
-        clean = re.sub(r'<[^>]+>', '', clean)
-        clean = clean.strip()
-
-        if not clean:
-            continue
-
-        # Check if section header
-        is_header = False
-        for h in TEACHING_HEADERS:
-            if clean.upper() == h or clean.upper().startswith(h + ':'):
-                p = doc.add_paragraph()
-                p.paragraph_format.space_before = Pt(14)
-                p.paragraph_format.space_after = Pt(6)
-                r = p.add_run(h)
-                r.font.name = 'Times New Roman'
-                r.font.size = Pt(12)
-                r.font.bold = True
-                r.font.underline = True
-                r.font.color.rgb = RGBColor(0x8B, 0x00, 0x00)
-                is_header = True
-                break
-
-        if not is_header:
-            if clean.startswith(('•', '*', '-', '1.', '2.', '3.', '4.', '5.', '6.')):
-                bullet_text = re.sub(r'^[\•\*\-\d\.]+\s*', '', clean).strip()
-                p = doc.add_paragraph()
-                p.paragraph_format.space_before = Pt(1)
-                p.paragraph_format.space_after = Pt(3)
-                p.paragraph_format.left_indent = Inches(0.25)
-                r = p.add_run(f'• {bullet_text}')
-                r.font.name = 'Times New Roman'
-                r.font.size = Pt(11)
-            else:
-                p = doc.add_paragraph()
-                p.paragraph_format.space_before = Pt(0)
-                p.paragraph_format.space_after = Pt(6)
-                p.paragraph_format.first_line_indent = Inches(0.3)
-                p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-                r = p.add_run(clean)
-                r.font.name = 'Times New Roman'
-                r.font.size = Pt(11)
-                r.font.color.rgb = RGBColor(0x1A, 0x1A, 0x1A)
+    _render(doc, teaching_content, TEACHING_HEADERS)
 
     # Footer
     footer_para = doc.add_paragraph()
@@ -333,11 +294,4 @@ def export_teaching_note(
     footer_run.font.italic = True
     footer_run.font.color.rgb = RGBColor(0xAA, 0xAA, 0xAA)
 
-    # Save
-    os.makedirs(OUTPUTS_DIR, exist_ok=True)
-    safe_name = re.sub(r'[^\w\s-]', '', company_name).strip().replace(' ', '_')
-    timestamp = datetime.now().strftime("%H%M%S")
-    path = os.path.join(OUTPUTS_DIR, f'{safe_name}_{timestamp}_teaching_note.docx')
     doc.save(path)
-    print(f"[exporter] Teaching note saved: {path}")
-    return path
