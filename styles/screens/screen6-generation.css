@@ -2,9 +2,7 @@
 #screen-6 { min-height: 100vh; }
 
 .gen-layout {
-  display: grid; grid-template-columns: 55% 45%; gap: 24px;
-  max-width: 1200px; margin: 0 auto; padding: 40px 32px;
-  align-items: start;
+  max-width: 640px; margin: 0 auto; padding: 40px 32px;
 }
 
 .gen-title {
@@ -51,58 +49,8 @@
 .gen-row-status{ font-size: 13px; color: var(--color-text-muted); line-height: 1.5; }
 .gen-approval-btns { display: flex; gap: 8px; margin-top: 8px; }
 
-/* Terminal */
-.terminal-win {
-  background: var(--color-terminal-bg);
-  border: 0.5px solid var(--color-border);
-  border-radius: var(--radius-md);
-  height: 380px; display: flex; flex-direction: column; overflow: hidden;
-}
-.terminal-head {
-  display: flex; align-items: center; gap: 6px;
-  padding: 10px 16px; border-bottom: 0.5px solid var(--color-border); flex-shrink: 0;
-}
-.t-dot { width: 10px; height: 10px; border-radius: 50%; }
-.t-red    { background: #FF5F57; }
-.t-yellow { background: #FFBD2E; }
-.t-green  { background: #27C93F; }
-.t-label  { font-size: 12px; color: var(--color-text-muted); margin-left: auto; }
-.terminal-body {
-  flex: 1; padding: 14px 16px; overflow-y: auto;
-  font-family: 'Courier New', monospace; font-size: 12px;
-  line-height: 1.8; color: var(--color-success);
-  display: flex; flex-direction: column; gap: 0;
-}
-.log-line { animation: logFadeIn 0.3s ease forwards; }
-.terminal-cursor {
-  display: inline-block; width: 7px; height: 13px;
-  background: var(--color-success); vertical-align: text-bottom;
-  animation: typewriterBlink 1s step-start infinite; margin-left: 2px;
-}
-
-/* Progress bar section */
-.gen-progress-wrap { margin-top: 24px; }
-.gen-progress-lbl  { font-size: 13px; color: var(--color-text-muted); margin-top: 8px; }
-
-/* Success overlay */
-.gen-success {
-  display: none; position: fixed; inset: 0; z-index: 200;
-  background: rgba(10,15,30,0.85); backdrop-filter: blur(8px);
-  align-items: center; justify-content: center; flex-direction: column;
-  text-align: center;
-}
-.gen-success.show { display: flex; }
-.gen-success-icon {
-  width: 80px; height: 80px; border-radius: 50%;
-  background: var(--color-success-dim); border: 2px solid var(--color-success);
-  display: flex; align-items: center; justify-content: center;
-  color: var(--color-success); margin-bottom: 24px;
-  animation: successScale 0.5s ease;
-}
-.gen-success-icon svg { width: 40px; height: 40px; }
-.gen-success h2 { font-family: var(--font-heading); font-size: 28px; margin-bottom: 8px; }
-.gen-success p  { font-size: 15px; color: var(--color-text-muted); }
+.gen-progress-lbl { font-size: 13px; color: var(--color-text-muted); margin-top: 16px; }
 
 @media (max-width: 768px) {
-  .gen-layout { grid-template-columns: 1fr; padding: 24px 20px; }
+  .gen-layout { padding: 24px 20px; }
 }
