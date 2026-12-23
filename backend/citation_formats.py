@@ -51,7 +51,7 @@ Example Works Cited: Tata, Ratan. Leadership at Scale. Penguin India, 2022.""",
 }
 
 SECTION_STRUCTURES = {
-    # "general" is the no-citation option, so it intentionally has no REFERENCES.
+    # "general" has no in-text citations, but it still lists its sources.
     "general": [
         "BACKGROUND",
         "CHALLENGE",
@@ -60,7 +60,8 @@ SECTION_STRUCTURES = {
         "IMPLEMENTATION",
         "RESULTS AND IMPACT",
         "RECOMMENDATIONS",
-        "FUTURE SCOPE"
+        "FUTURE SCOPE",
+        "SOURCES"
     ],
     # Cited styles all end with REFERENCES so the chosen citation style
     # actually produces a reference list.
@@ -134,7 +135,6 @@ LENGTH_TARGETS = {
 
 CASE_FORMAT_PROMPTS = {
     "ifqm": """Follow IFQM Standard case format.
-Sections in order: BACKGROUND, THEMES, INTERVENTION, RESULTS.
 Open with a brief situational overview.""",
 
     "hbs": """Follow Harvard Business School case format.
