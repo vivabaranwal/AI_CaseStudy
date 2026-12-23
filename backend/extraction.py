@@ -5,13 +5,11 @@
 # broken file can only take down that process.
 
 import json
-import os
 import re
-import signal
 import subprocess
 import sys
 
-from . import config
+from . import config, heavy
 from .errors import UserFacingError
 
 ACCEPTED = "PDF, Word (.docx), text (.txt), PNG and JPG"
@@ -58,21 +56,16 @@ def check_type(filename: str | None, head: bytes) -> str:
 
 def extract(path: str, kind: str, shown_name: str) -> dict:
     """Extract text in a child process. Returns {text, note}; raises UserFacingError."""
-    process = subprocess.Popen(
-        [sys.executable, "-m", "backend.extraction_worker", path, kind],
-        cwd=config.PROJECT_ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-        start_new_session=True,
-        # The parser never needs the API key, so it does not get it.
-        env={k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "TMPDIR", "TESSDATA_PREFIX",
-                                                          "MAX_PDF_PAGES", "VIRTUAL_ENV")}
-        | {"OMP_THREAD_LIMIT": "1"},
-    )
     try:
-        out, _ = process.communicate(timeout=config.EXTRACT_TIMEOUT_S)
+        out = heavy.run([sys.executable, "-m", "backend.extraction_worker", path, kind],
+                        timeout=config.EXTRACT_TIMEOUT_S, cwd=config.PROJECT_ROOT,
+                        keep_env=("TESSDATA_PREFIX", "MAX_PDF_PAGES", "VIRTUAL_ENV"),
+                        extra_env={"OMP_THREAD_LIMIT": "1"})
     except subprocess.TimeoutExpired:
-        os.killpg(process.pid, signal.SIGKILL)  # includes any OCR child
-        process.communicate()
         raise UserFacingError(f"{shown_name}: reading this file took too long.", "file_timeout", 422) from None
+    except heavy.Killed:
+        raise UserFacingError(f"{shown_name}: this file needs too much memory to read. Upload a smaller one, "
+                              "or only the pages that matter.", "file_too_heavy", 422) from None
     try:
         result = json.loads(out)
     except ValueError:

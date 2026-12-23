@@ -122,3 +122,15 @@ def test_scraper_checks_every_redirect(monkeypatch):
 
 def test_scraper_refuses_other_ports():
     assert scraper.scrape_url("http://8.8.8.8:6379/") == ""
+
+
+def test_visitor_address_on_render(monkeypatch):
+    def seen(*cloudflare):
+        headers = [(b"x-forwarded-for", b"6.6.6.6, 8.8.8.8, 172.68.1.1, 10.0.0.1")]
+        headers += [(b"cf-connecting-ip", value) for value in cloudflare]
+        return app_module.client_ip({"type": "http", "client": ("127.0.0.1", 1), "headers": headers})
+
+    assert seen(b"8.8.8.8") == "172.68.1.1"  # elsewhere the header could be forged, so it is ignored
+    monkeypatch.setattr(config, "CLIENT_IP_HEADER", "cf-connecting-ip")
+    assert seen(b"8.8.8.8") == "8.8.8.8"
+    assert seen() == "172.68.1.1"

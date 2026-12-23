@@ -6,7 +6,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.100%2B-green?logo=fastapi)
 ![Gemini AI](https://img.shields.io/badge/Google%20Gemini-2.5%20Flash-orange?logo=google)
 ![ChromaDB](https://img.shields.io/badge/ChromaDB-Vector%20Store-purple)
-![Deployment](https://img.shields.io/badge/Vercel%20%7C%20HF%20Spaces-Docker-black?logo=vercel)
+![Deployment](https://img.shields.io/badge/Vercel%20%7C%20Render-Docker-black?logo=vercel)
 
 > **Built for IFQM Banglore by [Viva Baranwal](https://vivabaranwal.vercel.app/)**
 
@@ -26,7 +26,8 @@ checks the draft against your sources, and you see what it found.
   the format, AI checks the claims.
 - **Export**: Word, PDF and BibTeX, plus the teaching note as a separate Word file.
 
-What it does not do: transcribe audio or video, keep accounts or history (cases are deleted after 24 hours), or
+What it does not do: transcribe audio or video, keep accounts or history (cases are deleted after 24 hours,
+or sooner when the free server goes to sleep), or
 guarantee facts. Both the writer and the checker are AI, so check the text before you publish it.
 
 ---
@@ -35,7 +36,7 @@ guarantee facts. Both the writer and the checker are AI, so check the text befor
 
 ```mermaid
 graph LR
-    A[Vercel: static site] -->|POST /generate-case| B[FastAPI on a Docker host]
+    A[Vercel: static site] -->|POST /generate-case| B[FastAPI in Docker on Render]
     B --> C[retrieve: files, links, ChromaDB]
     C --> D[draft: writer agent]
     D --> E[check_citations: checker agent + style rules]
@@ -45,7 +46,8 @@ graph LR
     G --> H[Word, PDF, BibTeX + check report]
 ```
 
-The agents use Gemini 2.5 Flash. Embeddings come from all-MiniLM-L6-v2, running on the server.
+The agents use Gemini 2.5 Flash. Embeddings come from all-MiniLM-L6-v2, running on the server
+with ONNX Runtime. The whole API fits in the 512 MB of a free Render service.
 
 ---
 
@@ -56,7 +58,8 @@ backend/      FastAPI app: pipeline.py (graph), generator.py (prompts), citation
               extraction*.py (uploads), scraper.py, retriever.py, exporter.py, jobs.py, storage.py
 scripts/      Frontend logic, one file per screen
 styles/       Styles, one file per screen
-deploy/       Hugging Face Space files; the Dockerfile is at the root
+deploy/       nginx and start script of the API image, and the Hugging Face Space card
+              (Dockerfile and render.yaml are at the root)
 tests/        pytest (Gemini mocked, no network) and Node tests for the frontend
 tools/        Scripts that built the example library in data/
 ```
@@ -66,6 +69,7 @@ tools/        Scripts that built the example library in data/
 ## Run it locally
 
 Needs Python 3.11. PDF export needs LibreOffice, and scans need Tesseract; everything else works without them.
+The embedding model (about 80 MB) is downloaded on first use.
 
 ```bash
 cp .env.example .env                 # add your Gemini key and delete the CORS_ORIGINS line
@@ -89,7 +93,7 @@ node --test tests/frontend/*.test.mjs
 
 ## Deploy
 
-See **[DEPLOY.md](DEPLOY.md)** for accounts, settings, steps, limits and security.
+The API runs on Render (free) and the frontend on Vercel. See **[DEPLOY.md](DEPLOY.md)** for accounts, settings, steps, limits and security.
 
 ---
 

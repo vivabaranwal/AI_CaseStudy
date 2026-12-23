@@ -46,7 +46,8 @@ ALLOW_MOCK_FALLBACK = _flag("ALLOW_MOCK_FALLBACK") and not IS_PRODUCTION
 # ChromaDB
 CHROMA_PATH = os.path.join(PROJECT_ROOT, "data", "embeddings")
 CHROMA_COLLECTION = "case_studies"
-EMBED_MODEL = os.environ.get("EMBED_MODEL", "").strip() or "all-MiniLM-L6-v2"
+# Folder holding onnx/model.onnx. Unset: Chroma's cache, downloaded on first use.
+EMBED_MODEL_DIR = os.environ.get("EMBED_MODEL_DIR", "").strip()
 
 # Uploads
 MB = 1024 * 1024
@@ -57,7 +58,11 @@ MAX_JSON_BYTES = 16 * 1024          # /export-pdf body
 MAX_PDF_PAGES = _int("MAX_PDF_PAGES", 30)
 MAX_OCR_PAGES = 10
 MAX_IMAGE_PIXELS = 40_000_000
-EXTRACT_TIMEOUT_S = 120             # per file, in a separate process
+EXTRACT_TIMEOUT_S = 400             # per file, in a separate process; 10 scanned pages on 0.1 CPU
+
+# PDF export. Together they stay below nginx's proxy_read_timeout (180 s).
+PDF_WAIT_S = 20                     # for another conversion or file to finish
+PDF_TIMEOUT_S = 150
 
 # Context given to the model
 MAX_URLS = 10
@@ -70,6 +75,9 @@ CASE_TTL_S = 24 * 3600
 
 # Abuse limits (syntax: "3/minute;20/day"), per client IP
 RATE_GENERATE = os.environ.get("RATE_GENERATE", "").strip() or "3/minute;20/day"
+# Render (which sets RENDER) is behind Cloudflare, which overwrites this header with the
+# visitor's address. Elsewhere a visitor could forge it, so it is ignored.
+CLIENT_IP_HEADER = "cf-connecting-ip" if _flag("RENDER") else ""
 RATE_EXPORT = "10/minute"
 RATE_READ = "120/minute"
 MAX_RUNNING_JOBS = 2

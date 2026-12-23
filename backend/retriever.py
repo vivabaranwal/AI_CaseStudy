@@ -9,26 +9,27 @@ from . import config
 
 _lock = threading.Lock()
 _collection = None
-_embed_model = None
+_embedder = None
 
 
 def _load():
     """Load lazily so the API can start (and /health can answer) immediately."""
-    global _collection, _embed_model
+    global _collection, _embedder
     with _lock:
         if _collection is None:
             import chromadb
             from chromadb.config import Settings
-            from sentence_transformers import SentenceTransformer
+            from .embedder import Embedder
 
-            model = SentenceTransformer(config.EMBED_MODEL)
+            embedder = Embedder()
+            embedder.embed("warm up")  # loads the model now, not on the first case
             # Chroma writes to its folder even when only reading, so work on a copy.
             workdir = os.path.join(tempfile.mkdtemp(prefix="caseiq-chroma-"), "db")
             shutil.copytree(config.CHROMA_PATH, workdir)
             client = chromadb.PersistentClient(path=workdir, settings=Settings(anonymized_telemetry=False))
             _collection = client.get_collection(config.CHROMA_COLLECTION)
-            _embed_model = model
-    return _collection, _embed_model
+            _embedder = embedder
+    return _collection, _embedder
 
 
 def warm_up() -> None:
@@ -47,9 +48,9 @@ def retrieve(query_text: str, n_results: int = 3) -> list[dict]:
     """Return the closest case-library entries as [{title, company, text}]."""
     if not query_text or not query_text.strip():
         return []
-    collection, model = _load()
+    collection, embedder = _load()
     results = collection.query(
-        query_embeddings=[model.encode(query_text).tolist()],
+        query_embeddings=[embedder.embed(query_text)],
         # Ask for extra: about a quarter of the library is unfilled template text.
         n_results=min(n_results * 4, collection.count()),
     )

@@ -9,7 +9,7 @@ if (raw) {
   try {
     url = new URL(raw);
   } catch {
-    console.error('CASEIQ_API_URL is not a URL. Expected something like https://owner-space.hf.space');
+    console.error('CASEIQ_API_URL is not a URL. Expected something like https://caseiq-api.onrender.com');
     process.exit(1);
   }
   const local = ['localhost', '127.0.0.1'].includes(url.hostname);
