@@ -71,6 +71,9 @@ CASE_TTL_S = 24 * 3600
 
 # Abuse limits (syntax: "3/minute;20/day"), per client IP
 RATE_GENERATE = os.environ.get("RATE_GENERATE", "").strip() or "3/minute;20/day"
+# Render (which sets RENDER) is behind Cloudflare, which overwrites this header with the
+# visitor's address. Elsewhere a visitor could forge it, so it is ignored.
+CLIENT_IP_HEADER = "cf-connecting-ip" if _flag("RENDER") else ""
 RATE_EXPORT = "10/minute"
 RATE_READ = "120/minute"
 MAX_RUNNING_JOBS = 2

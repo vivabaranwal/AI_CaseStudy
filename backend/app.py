@@ -38,9 +38,13 @@ def client_ip(scope) -> str:
 
     Proxies append to X-Forwarded-For, so the last public address is the one
     the hosting platform itself saw. Anything further left can be forged.
+    On Render that address is Cloudflare's, so there Cloudflare's own header is used.
     """
     peer = scope["client"][0] if scope.get("client") else "unknown"
-    hops = [h.strip() for h in ",".join(Headers(scope=scope).getlist("x-forwarded-for")).split(",")]
+    headers = Headers(scope=scope)
+    hops = [h.strip() for h in ",".join(headers.getlist("x-forwarded-for")).split(",")]
+    if config.CLIENT_IP_HEADER:
+        hops += headers.getlist(config.CLIENT_IP_HEADER)[-1:]
     try:
         behind_proxy = not ipaddress.ip_address(peer).is_global
     except ValueError:
