@@ -73,8 +73,12 @@ export function startOver() {
   window.location.reload();
 }
 
-window.goBack = goBack;
-window.startOver = startOver;
-window.showScreen = showScreen;
-
-export function initRouter() { showScreen(0); }
+export function initRouter() {
+  // Delegated, so buttons in re-rendered screens keep working.
+  document.addEventListener('click', e => {
+    const action = e.target.closest?.('[data-action]')?.dataset.action;
+    if (action === 'back') goBack();
+    if (action === 'start-over') startOver();
+  });
+  showScreen(0);
+}
