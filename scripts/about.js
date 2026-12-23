@@ -2,20 +2,20 @@
 
 const ABOUT_HTML = `
   <p style="margin-bottom:14px">
-    <strong>CaseIQ</strong> turns company research into publisher-grade,
-    IFQM-structured business case studies.
+    <strong>CaseIQ</strong> turns company research into structured
+    business case studies in the IFQM format.
   </p>
   <p style="margin-bottom:14px">
     Enter a company and the strategic challenge, optionally attach source PDFs
     and reference URLs, then choose your length, tone, and citation style.
-    CaseIQ retrieves related material from a vector index of real case studies,
-    grounds the writing in your sources, and exports a formatted Word document
-    with an optional teaching note.
+    CaseIQ writes from your sources and exports a formatted Word document with an
+    optional teaching note.
   </p>
   <p style="margin-bottom:14px">
-    <strong>How it works:</strong> a retrieval-augmented pipeline — your inputs
-    are combined with semantically matched passages from the case library, then
-    written up by a large language model against a strict academic structure.
+    <strong>How it works:</strong> one AI agent writes a draft from your brief,
+    files and links, with similar cases from a small library as examples. A second
+    agent checks each claim and citation against those sources, and code checks the
+    citation format. Serious problems get one round of fixes, and you see what was found.
   </p>
   <p style="margin-bottom:0; opacity:0.75; font-size:13px">
     Built for IFQM Bangalore by
@@ -33,7 +33,7 @@ export function initAbout() {
   const closeBtn = document.getElementById('modal-close-btn');
   if (!overlay || !content) return;
 
-  const close = () => { overlay.style.display = 'none'; };
+  const close = () => { overlay.style.display = 'none'; document.body.style.overflow = ''; };
 
   link.style.cursor = 'pointer';
   link.addEventListener('click', () => {

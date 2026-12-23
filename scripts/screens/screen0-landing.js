@@ -9,14 +9,14 @@ export function initScreen0() {
         <span class="hero-eyebrow-dot"></span>
         IFQM-aligned AI case study generator
       </div>
-      <h1>Turn company data into <span class="accent">publish-ready</span> case studies.</h1>
+      <h1>Turn company data into <span class="accent">source-checked</span> case studies.</h1>
       <p class="hero-sub">
-        Upload reference materials, outline the core strategic challenge, and select your citation style — CaseIQ crafts a publisher-grade, academically structured business case study in minutes.
+        Upload reference materials, outline the core strategic challenge, and select your citation style — CaseIQ drafts a structured business case study, checks it against your sources, and shows you what it found.
       </p>
       <div class="stat-pills">
-        <div class="stat-pill"><span class="stat-dot rose"></span> Under 10 min generation</div>
-        <div class="stat-pill"><span class="stat-dot green"></span> 95%+ fact accuracy</div>
-        <div class="stat-pill"><span class="stat-dot amber"></span> Under $2 per case</div>
+        <div class="stat-pill"><span class="stat-dot rose"></span> Minutes, not days</div>
+        <div class="stat-pill"><span class="stat-dot green"></span> Claims checked against sources</div>
+        <div class="stat-pill"><span class="stat-dot amber"></span> Free to use</div>
       </div>
       <div class="hero-btns">
         <button class="btn-primary" id="hero-start">
@@ -36,13 +36,13 @@ export function initScreen0() {
       </div>
       <div class="feature-card">
         <div class="feature-icon"><i data-lucide="brain"></i></div>
-        <div class="feature-title">RAG Pipeline</div>
-        <div class="feature-desc">Retrieval-Augmented Generation grounds every claim in your source documents. 94%+ citation accuracy.</div>
+        <div class="feature-title">Multi-agent Pipeline</div>
+        <div class="feature-desc">One agent writes from your sources, a second checks claims and citations, and serious problems get fixed.</div>
       </div>
       <div class="feature-card">
         <div class="feature-icon"><i data-lucide="download"></i></div>
         <div class="feature-title">Export Ready</div>
-        <div class="feature-desc">Download as Word (.docx), PDF, or BibTeX. IFQM structure, inline citations, teaching note optional.</div>
+        <div class="feature-desc">Download as Word (.docx), PDF, or BibTeX. IFQM structure, six citation styles, optional teaching note.</div>
       </div>
     </div>
 

@@ -11,9 +11,9 @@ export const CITATION_LABELS = {
 };
 
 export const LENGTH_LABELS = {
-  short:    'Short (8 pages)',
-  standard: 'Standard (15 pages)',
-  long:     'Long (20+ pages)'
+  short:    'Short (4–6 pages)',
+  standard: 'Standard (14–16 pages)',
+  long:     'Long (20–24 pages)'
 };
 
 export const HOOK_LABELS = {

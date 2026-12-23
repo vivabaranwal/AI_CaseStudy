@@ -12,7 +12,7 @@ export function initScreen2() {
       <!-- Themes textarea -->
       <div class="form-group">
         <label class="form-label">What themes are you writing about? <span class="required-star">*</span></label>
-        <textarea id="s2-text" class="form-textarea" rows="7"
+        <textarea id="s2-text" class="form-textarea" rows="7" maxlength="6000"
           placeholder="What happened? This could be a crisis, an expansion, a product launch, a transformation, or any significant business moment. Be specific about when and who was involved."></textarea>
         <div class="word-count" id="s2-wc">0 words — aim for 1–150 for best results</div>
       </div>
@@ -25,18 +25,18 @@ export function initScreen2() {
         <div class="prot-grid">
           <div class="form-group">
             <label class="form-label">Protagonist Name</label>
-            <input id="s2-prot-name" class="form-input" type="text" placeholder="e.g. Deepinder Goyal" />
+            <input id="s2-prot-name" class="form-input" type="text" maxlength="120" placeholder="e.g. Deepinder Goyal" />
           </div>
           <div class="form-group">
             <label class="form-label">Title / Role</label>
-            <input id="s2-prot-role" class="form-input" type="text" placeholder="e.g. CEO &amp; Co-Founder" />
+            <input id="s2-prot-role" class="form-input" type="text" maxlength="120" placeholder="e.g. CEO &amp; Co-Founder" />
           </div>
         </div>
         <p class="prot-note">If left blank, AI will identify the key decision-maker from your sources.</p>
       </div>
 
       <div class="action-row">
-        <button class="btn-back" onclick="goBack()"><i data-lucide="arrow-left"></i> Back</button>
+        <button class="btn-back" data-action="back"><i data-lucide="arrow-left"></i> Back</button>
         <button class="btn-primary" id="s2-next" disabled>
           Next: Sources <i data-lucide="arrow-right"></i>
         </button>
