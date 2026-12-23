@@ -1,0 +1,263 @@
+# pipeline.py — The multi-agent pipeline, as a LangGraph graph:
+#
+#   retrieve -> draft -> check_citations -> [revise] -> teaching_note
+#
+# revise runs at most once, and only if a high-severity issue was found.
+# At most 4 LLM calls: draft, check_citations, revise, teaching_note.
+
+import json
+import re
+import time
+from typing import Callable, Literal, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+from pydantic import BaseModel, Field, ValidationError
+
+from . import config, extraction, generator
+from .citation_checks import check_style
+from .errors import UserFacingError
+from .llm import LLM
+from .retriever import retrieve as search_library
+from .scraper import scrape_multiple
+
+STAGES = {
+    "retrieve": "Read the sources",
+    "draft": "Write the draft",
+    "check_citations": "Check claims and citations",
+    "revise": "Fix the problems found",
+    "teaching_note": "Write the teaching note",
+}
+
+
+class CheckerIssue(BaseModel):
+    claim: str = Field(min_length=1)
+    problem: Literal["unsupported", "wrong_source", "missing_citation"]
+    severity: Literal["high", "medium", "low"]
+    detail: str = ""
+
+
+class State(TypedDict, total=False):
+    # input
+    company_name: str
+    challenge: str
+    prefs: dict
+    uploads: list[dict]     # [{path, kind, name}]
+    urls: list[str]
+    want_note: bool
+    # filled in by the nodes
+    sources: list[dict]     # [{id, kind, title, text}]
+    text: str
+    issues: list[dict]      # {claim, problem, severity, detail, checked_by, fixed}
+    note: str | None
+
+
+def _squash(text: str) -> str:
+    return re.sub(r"[\W_]+", " ", text).lower().strip()
+
+
+def _cited_after(claim: str, text: str) -> bool:
+    """Is there a citation between the claim and the end of its sentence?"""
+    _, found, rest = text.partition(claim)
+    return bool(found) and bool(re.match(r"[^.\n]{0,150}?(\([^()\n]{2,160}\)|[¹²³⁰-⁹]|\.[¹²³⁰-⁹])", rest))
+
+
+def _changed(issue: dict, old: str, new: str) -> bool:
+    """
+    Did the rewrite touch what the AI checker flagged? Code can confirm only that
+    the flagged wording is gone, or that a citation now follows it.
+    """
+    claim = _squash(issue["claim"])
+    if not claim or claim not in _squash(old):
+        return False
+    if claim not in _squash(new):
+        return True
+    quote = issue["claim"].strip().rstrip(".")
+    return issue["problem"] == "missing_citation" and _cited_after(quote, new) and not _cited_after(quote, old)
+
+
+def _count(n: int, noun: str) -> str:
+    return f"{n} {noun}{'' if n == 1 else 's'}"
+
+
+def parse_issues(raw: str) -> list[dict]:
+    """Validate the checker's JSON. Malformed entries are dropped, never trusted."""
+    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip())
+    data = json.loads(raw)
+    items = data.get("issues") if isinstance(data, dict) else data
+    if not isinstance(items, list):
+        raise ValueError("no issue list")
+    issues = []
+    for item in items[:25]:
+        try:
+            issue = CheckerIssue.model_validate(item)
+        except ValidationError:
+            continue
+        issues.append({"claim": issue.claim[:300], "problem": issue.problem, "severity": issue.severity,
+                       "detail": issue.detail[:300], "checked_by": "ai"})
+    return issues
+
+
+class CasePipeline:
+    """One run of the graph for one case study."""
+
+    def __init__(self, on_progress: Callable[[str], None] = lambda stage: None):
+        self.llm = LLM()
+        self.trace: list[dict] = []
+        self._on_progress = on_progress
+
+        graph = StateGraph(State)
+        for name in STAGES:
+            graph.add_node(name, self._timed(name, getattr(self, f"_{name}")))
+        graph.add_edge(START, "retrieve")
+        graph.add_edge("retrieve", "draft")
+        graph.add_edge("draft", "check_citations")
+        graph.add_conditional_edges("check_citations", self._after_check, ["revise", "teaching_note"])
+        graph.add_edge("revise", "teaching_note")
+        graph.add_edge("teaching_note", END)
+        self._graph = graph.compile()
+
+    def run(self, **inputs) -> dict:
+        state = self._graph.invoke(inputs)
+        if not any(stage["name"] == "revise" for stage in self.trace):
+            self.trace.insert(3, {"name": "revise", "label": STAGES["revise"], "status": "skipped",
+                                  "duration_ms": 0, "detail": "No serious problems, so no rewrite was needed"})
+        issues = state["issues"]
+        return {
+            "case_text": state["text"],
+            "teaching_note": state.get("note"),
+            "trace": {
+                "stages": self.trace,
+                "issues": issues,
+                "issues_found": len(issues),
+                "issues_fixed": sum(i["fixed"] for i in issues),
+                "llm_calls": self.llm.calls,
+                "sources": [{k: s[k] for k in ("id", "kind", "title")} for s in state["sources"]],
+            },
+        }
+
+    def _timed(self, name: str, node):
+        """Record duration and outcome of a node. A node returns (updates, detail[, status])."""
+        def wrapped(state: State) -> dict:
+            self._on_progress(name)
+            started = time.monotonic()
+            updates, detail, *status = node(state)
+            self.trace.append({"name": name, "label": STAGES[name], "status": status[0] if status else "done",
+                               "duration_ms": round((time.monotonic() - started) * 1000), "detail": detail})
+            return updates
+        return wrapped
+
+    @staticmethod
+    def _after_check(state: State) -> str:
+        return "revise" if any(i["severity"] == "high" for i in state["issues"]) else "teaching_note"
+
+    # ── Nodes ────────────────────────────────────────────────────────────
+
+    def _retrieve(self, state: State):
+        found, notes = [], []
+
+        if state["challenge"]:
+            found.append({"kind": "brief", "title": "Case brief written by the user", "text": state["challenge"]})
+
+        uploads = state["uploads"]
+        for upload in uploads:
+            result = extraction.extract(upload["path"], upload["kind"], upload["name"])
+            # Documents share the context limit evenly.
+            text = result["text"][:config.MAX_DOC_CHARS // len(uploads)]
+            found.append({"kind": "document", "title": upload["name"], "text": text})
+            notes.append(f"{upload['name']}: {result['note']}" +
+                         (" (shortened)" if len(text) < len(result["text"]) else ""))
+
+        pages = scrape_multiple(state["urls"])
+        found += [{"kind": "web", "title": p["url"], "text": p["text"]} for p in pages if p["text"]]
+        unread = sum(not p["text"] for p in pages)
+        if pages:
+            notes.append(f"{len(pages) - unread} of {_count(len(pages), 'link')} read")
+
+        try:
+            query = state["challenge"] or (found[0]["text"][:500] if found else state["company_name"])
+            library = search_library(query)
+            found += [{"kind": "library", "title": f"{c['title']} ({c['company']})", "text": c["text"]}
+                      for c in library]
+            notes.append(f"{_count(len(library), 'similar case')} from the library")
+        except Exception as e:
+            print(f"[pipeline] library search failed: {type(e).__name__}: {e}")
+            notes.append("case library unavailable")
+
+        for number, source in enumerate(found, 1):
+            source["id"] = f"S{number}"
+        return {"sources": found}, "; ".join(notes)
+
+    def _draft(self, state: State):
+        try:
+            text = self.llm.complete(
+                generator.SYSTEM_PROMPT,
+                generator.draft_prompt(state["company_name"], state["sources"], state["prefs"]),
+                max_tokens=32000, reserve=2 + state["want_note"])
+        except UserFacingError:
+            if not config.ALLOW_MOCK_FALLBACK:
+                raise
+            return {"text": generator.mock_case()}, "SAMPLE TEXT: the AI was unavailable (development only)"
+        return {"text": text}, f"{len(text.split()):,} words"
+
+    def _check_citations(self, state: State):
+        issues = check_style(state["text"], state["prefs"]["citationStyle"])
+        by_code = len(issues)
+        status = "done"
+        try:
+            raw = self.llm.complete(
+                generator.VALIDATOR_SYSTEM_PROMPT,
+                generator.validator_prompt(state["company_name"], state["text"], state["sources"], state["prefs"]),
+                max_tokens=12000, reserve=1 + state["want_note"], json_mode=True, temperature=0.0)
+            issues += parse_issues(raw)
+            detail = f"{len(issues) - by_code} from the AI checker, {by_code} from the style rules"
+        except (UserFacingError, ValueError) as e:
+            print(f"[pipeline] AI checker failed: {type(e).__name__}")
+            reason = e.message if isinstance(e, UserFacingError) else "Its answer could not be read."
+            detail = f"The AI checker did not run, so claims were not checked. {reason} " \
+                     f"{by_code} found by the style rules"
+            status = "partial"
+        for issue in issues:
+            issue["fixed"] = False
+        return {"issues": issues}, detail, status
+
+    def _revise(self, state: State):
+        old, issues, style = state["text"], state["issues"], state["prefs"]["citationStyle"]
+        try:
+            new = self.llm.complete(
+                generator.SYSTEM_PROMPT,
+                generator.revise_prompt(state["company_name"], old, issues, state["sources"], state["prefs"]),
+                max_tokens=32000, reserve=int(state["want_note"]), temperature=0.3)
+        except UserFacingError as e:
+            return {}, f"The rewrite failed, so the draft was kept. {e.message}", "failed"
+
+        after = check_style(new, style)
+        high_before = sum(i["checked_by"] == "code" and i["severity"] == "high" for i in issues)
+        high_after = sum(i["severity"] == "high" for i in after)
+        if len(new) < len(old) * 0.6 or high_after > high_before:
+            return {}, "The rewrite was worse than the draft, so the draft was kept", "failed"
+
+        remaining = {(i["claim"], i["detail"]) for i in after}
+        known = {(i["claim"], i["detail"]) for i in issues}
+        updated = []
+        for issue in issues:
+            if issue["checked_by"] == "code":
+                fixed = (issue["claim"], issue["detail"]) not in remaining
+            else:
+                fixed = _changed(issue, old, new)
+            updated.append({**issue, "fixed": fixed})
+        updated += [{**i, "fixed": False} for i in after if (i["claim"], i["detail"]) not in known]
+        done = sum(i["fixed"] for i in updated)
+        return {"text": new, "issues": updated}, f"{done} of {_count(len(updated), 'problem')} confirmed changed"
+
+    def _teaching_note(self, state: State):
+        if not state["want_note"]:
+            return {"note": None}, "Not requested", "skipped"
+        try:
+            note = self.llm.complete(
+                generator.TEACHING_NOTE_SYSTEM_PROMPT,
+                generator.teaching_note_prompt(state["company_name"], state["text"], state["prefs"]),
+                max_tokens=12000)
+        except UserFacingError as e:
+            # The case study itself is finished; do not lose it over the extra document.
+            return {"note": None}, f"The teaching note could not be written. {e.message}", "failed"
+        return {"note": note}, f"{len(note.split()):,} words"
