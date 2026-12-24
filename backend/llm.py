@@ -17,7 +17,7 @@ KEY_MISSING = (
 )
 
 _client = None
-_active_model = None
+_retired: set[str] = set()  # models that answered 404 in this process
 
 
 def _get_client() -> OpenAI:
@@ -33,9 +33,17 @@ def _get_client() -> OpenAI:
     return _client
 
 
+def _temporary(e: Exception) -> bool:
+    return isinstance(e, APIConnectionError) or (
+        isinstance(e, APIStatusError) and e.status_code >= 500)
+
+
 def _request(system: str, user: str, max_tokens: int, json_mode: bool, temperature: float) -> str:
-    """One HTTP call to Gemini. Tests replace this function."""
-    global _active_model
+    """One logical call to Gemini. Tests replace this function.
+
+    Tries the main model, then each fallback model, when a model is retired (404),
+    overloaded (5xx), unreachable or returns empty text. A retired model is skipped
+    for the rest of the process. Rate limits (429) and key errors are not retried here."""
     client = _get_client()
     args = dict(
         messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
@@ -46,15 +54,33 @@ def _request(system: str, user: str, max_tokens: int, json_mode: bool, temperatu
     )
     if json_mode:
         args["response_format"] = {"type": "json_object"}
-    try:
-        response = client.chat.completions.create(model=_active_model or config.GEMINI_MODEL, **args)
-    except NotFoundError:
-        if _active_model == config.GEMINI_FALLBACK_MODEL:
-            raise
-        print(f"[llm] {config.GEMINI_MODEL} is unavailable; using {config.GEMINI_FALLBACK_MODEL}")
-        _active_model = config.GEMINI_FALLBACK_MODEL
-        response = client.chat.completions.create(model=_active_model, **args)
-    return (response.choices[0].message.content or "").strip()
+    chain = [m for m in dict.fromkeys([config.GEMINI_MODEL, *config.GEMINI_FALLBACK_MODELS])
+             if m not in _retired] or [config.GEMINI_MODEL]
+    last_error: Exception | None = None
+    for model in chain:
+        try:
+            response = client.chat.completions.create(model=model, **args)
+        except NotFoundError as e:
+            print(f"[llm] {model} is unavailable (404); trying the next model")
+            _retired.add(model)
+            last_error = e
+            continue
+        except Exception as e:
+            if not _temporary(e):
+                raise
+            print(f"[llm] {model} failed: {type(e).__name__} {getattr(e, 'status_code', '')} "
+                  f"{str(e)[:200]}; trying the next model")
+            last_error = e
+            continue
+        text = (response.choices[0].message.content or "").strip()
+        if text:
+            if model != config.GEMINI_MODEL:
+                print(f"[llm] answered by fallback model {model}")
+            return text
+        print(f"[llm] {model} returned empty text; trying the next model")
+    if last_error is not None:
+        raise last_error
+    return ""
 
 
 def _friendly(e: Exception) -> UserFacingError:

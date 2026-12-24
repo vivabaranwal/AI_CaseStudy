@@ -32,8 +32,16 @@ ENABLE_DOCS = _flag("ENABLE_DOCS")
 _key = os.environ.get("GEMINI_API_KEY", "").strip()
 GEMINI_API_KEY = "" if _key.lower().startswith("your_") else _key
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip() or "gemini-2.5-flash"
-# Google's moving alias, used only if GEMINI_MODEL has been retired (HTTP 404).
-GEMINI_FALLBACK_MODEL = os.environ.get("GEMINI_FALLBACK_MODEL", "").strip() or "gemini-flash-latest"
+# Models tried in order when the main one is retired (HTTP 404), overloaded (HTTP 5xx),
+# unreachable or returns nothing. Comma-separated; GEMINI_FALLBACK_MODEL is the older single name.
+GEMINI_FALLBACK_MODELS = [
+    m.strip() for m in (
+        os.environ.get("GEMINI_FALLBACK_MODELS", "").strip()
+        or os.environ.get("GEMINI_FALLBACK_MODEL", "").strip()
+        or "gemini-2.5-flash-lite,gemini-flash-latest"
+    ).split(",") if m.strip() and m.strip() != GEMINI_MODEL
+]
+GEMINI_FALLBACK_MODEL = GEMINI_FALLBACK_MODELS[0] if GEMINI_FALLBACK_MODELS else GEMINI_MODEL
 GEMINI_BASE_URL = (
     os.environ.get("GEMINI_BASE_URL", "").strip()
     or "https://generativelanguage.googleapis.com/v1beta/openai/"
