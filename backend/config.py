@@ -31,14 +31,14 @@ ENABLE_DOCS = _flag("ENABLE_DOCS")
 # Gemini API (OpenAI-compatible endpoint)
 _key = os.environ.get("GEMINI_API_KEY", "").strip()
 GEMINI_API_KEY = "" if _key.lower().startswith("your_") else _key
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip() or "gemini-2.5-flash"
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip() or "gemini-3.5-flash-lite"
 # Models tried in order when the main one is retired (HTTP 404), overloaded (HTTP 5xx),
 # unreachable or returns nothing. Comma-separated; GEMINI_FALLBACK_MODEL is the older single name.
 GEMINI_FALLBACK_MODELS = [
     m.strip() for m in (
         os.environ.get("GEMINI_FALLBACK_MODELS", "").strip()
         or os.environ.get("GEMINI_FALLBACK_MODEL", "").strip()
-        or "gemini-2.5-flash-lite,gemini-flash-latest"
+        or "gemini-3.5-flash,gemini-flash-latest"
     ).split(",") if m.strip() and m.strip() != GEMINI_MODEL
 ]
 GEMINI_FALLBACK_MODEL = GEMINI_FALLBACK_MODELS[0] if GEMINI_FALLBACK_MODELS else GEMINI_MODEL
