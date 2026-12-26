@@ -133,3 +133,93 @@ def test_sources_are_numbered_and_cannot_escape_their_tags(gemini):
 
 def test_mock_text_is_impossible_in_production():
     assert config.IS_PRODUCTION and not config.ALLOW_MOCK_FALLBACK
+
+
+WIKI_PAGE = {"url": "https://en.wikipedia.org/wiki/Zomato", "title": "Zomato", "site": "Wikipedia", "author": "",
+             "date": "2026-12-20", "permalink": "https://en.wikipedia.org/w/index.php?title=Zomato&oldid=1",
+             "error": "", "text": "Zomato is an Indian food delivery company founded in 2008. "
+                                 "Manish Singh of TechCrunch reported that Zomato raised funds in 2021."}
+UNREAD_PAGE = {"url": "https://en.wikipedia.org/wiki/Blinkit", "title": "", "site": "", "author": "", "date": "",
+               "error": "the site refused automated reading (HTTP 403)", "text": ""}
+WIKI_CASE = """BACKGROUND
+Zomato was founded in 2008 (Zomato, 2026).
+
+THEMES
+Zomato delivers food (Zomato, 2026).
+
+INTERVENTION
+Zomato raised funds in 2021 (Zomato, 2026).
+
+RESULTS
+Zomato kept growing (Zomato, 2026).
+
+REFERENCES
+Zomato. (2026, December 20). In Wikipedia. https://en.wikipedia.org/w/index.php?title=Zomato&oldid=1"""
+
+
+@pytest.fixture
+def web_pages(monkeypatch):
+    from backend import pipeline
+    monkeypatch.setattr(pipeline, "scrape_multiple", lambda urls: [WIKI_PAGE, UNREAD_PAGE][:len(urls)])
+
+
+def run_zomato(**changes):
+    return run(company_name="Zomato", challenge="", urls=[WIKI_PAGE["url"], UNREAD_PAGE["url"]], **changes)
+
+
+def test_an_unread_link_is_named_with_the_reason(gemini, web_pages):
+    gemini.draft = WIKI_CASE
+    result = run_zomato(want_note=False)
+    retrieve = result["trace"]["stages"][0]
+    assert retrieve["status"] == "partial"
+    assert "1 of 2 links read" in retrieve["detail"]
+    assert "not read: en.wikipedia.org/wiki/Blinkit (the site refused automated reading (HTTP 403))" in retrieve["detail"]
+    assert result["trace"]["sources"][0] == {"id": "S1", "kind": "web", "title": "Zomato", "url": WIKI_PAGE["url"]}
+
+
+def test_every_prompt_gives_the_exact_citation_of_each_source(gemini, web_pages):
+    gemini.draft = WIKI_CASE.replace(" (Zomato, 2026)", "")  # no citations: the style rules send it back
+    run_zomato(want_note=False)
+    assert gemini.agents == ["writer", "checker", "reviser"]
+    for name, _, prompt in gemini.prompts:
+        assert 'cite="(Zomato, 2026)"' in prompt, name
+        assert 'reference="Zomato. (2026, December 20). In Wikipedia.' in prompt, name
+        assert "Manish Singh of TechCrunch" in prompt, name  # the checker sees the source text too
+    writer = gemini.prompts[0][2]
+    assert "Cite while you write" in writer and "Never cite any other author" in writer
+    assert "copied exactly" in gemini.prompts[2][2]
+
+
+def test_a_source_invented_by_the_rewrite_is_corrected_without_another_call(gemini, web_pages):
+    gemini.draft = WIKI_CASE.replace(" (Zomato, 2026)", "")
+    gemini.revised = WIKI_CASE.replace("in 2021 (Zomato, 2026)", "in 2021 (Singh, n.d.)")
+    result = run_zomato(want_note=False)
+    assert "Singh" not in result["case_text"] and "in 2021 (Zomato, 2026)." in result["case_text"]
+    assert result["trace"]["llm_calls"] == 3
+    invented = [i for i in result["trace"]["issues"] if i["claim"] == "(Singh, n.d.)"]
+    assert len(invented) == 1 and invented[0]["fixed"] and invented[0]["checked_by"] == "code"
+    assert not [i for i in result["trace"]["issues"] if not i["fixed"]]
+    assert "pointed 1 citation" in result["trace"]["stages"][3]["detail"]
+
+
+def test_a_source_invented_by_the_draft_is_corrected_before_the_check(gemini, web_pages):
+    gemini.draft = WIKI_CASE.replace("in 2021 (Zomato, 2026)", "in 2021 (Singh, n.d.)")
+    result = run_zomato(want_note=False)
+    assert gemini.agents == ["writer", "checker"]  # nothing serious is left, so no rewrite
+    assert "(Singh, n.d.)" not in gemini.prompts[1][2]  # the checker reads the corrected draft
+    assert "Singh" not in result["case_text"]
+    assert result["trace"]["issues_fixed"] == result["trace"]["issues_found"] == 1
+
+
+def test_checker_wording_is_understood_and_unreadable_entries_are_counted(gemini):
+    gemini.issues = [{"claim": "Defects fell by 12 percent", "problem": "Missing citation", "severity": "High"},
+                     {"claim": "Quality became the main theme", "problem": "made up", "severity": "high"}]
+    result = run()
+    assert [i["problem"] for i in result["trace"]["issues"]] == ["missing_citation"]
+    assert "1 from the AI checker" in result["trace"]["stages"][2]["detail"]
+    assert "1 unreadable entry from the AI checker left out" in result["trace"]["stages"][2]["detail"]
+
+
+def test_checker_json_with_text_around_it_is_read():
+    raw = 'Here are the issues:\n{"problems": [{"claim": "x", "problem": "unsupported", "severity": "Medium"}]}\nDone.'
+    assert [(i["claim"], i["severity"]) for i in parse_issues(raw)] == [("x", "medium")]

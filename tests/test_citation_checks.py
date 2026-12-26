@@ -74,3 +74,15 @@ def test_markdown_headings_and_paired_citations_are_understood():
     text = GOOD["apa7"].replace("BACKGROUND", "## **BACKGROUND**").replace(
         "(Tata Motors, 2023)", "(Tata Motors, 2023; Tata Motors, 2023, p. 4)", 1)
     assert check_style(text, "apa7") == []
+
+
+@pytest.mark.parametrize("author", ["Infosys", "Byju's", "Marico", "Decathlon", "Fynd", "India Today"])
+def test_authors_that_start_like_a_date_word_are_citations(author):
+    text = GOOD["apa7"].replace("Sales grew", f"Costs fell ({author}, 2023). Sales grew", 1)
+    assert any(i["claim"] == f"({author}, 2023)" and i["problem"] == "wrong_source" for i in check_style(text, "apa7"))
+
+
+@pytest.mark.parametrize("aside", ["(founded by Deepinder Goyal, 2008)", "(formerly Grofers, 2013)",
+                                   "(about 4,447 crore, 2022)"])
+def test_asides_with_a_year_are_not_citations(aside):
+    assert check_style(GOOD["apa7"].replace("Sales grew", f"Costs {aside} fell. Sales grew", 1), "apa7") == []
