@@ -195,7 +195,8 @@ Severity: "high" for a wrong or invented number, date, name, event, quotation or
 
 Return {{"issues": [{{"claim": "<exact words copied from the draft, at most 30 words>",
 "problem": "unsupported|wrong_source|missing_citation", "severity": "high|medium|low",
-"detail": "<one short sentence>"}}]}}
+"detail": "<one short sentence, at most 25 words, saying what is wrong; no working-out>"}}]}}
+Before reporting a claim as "unsupported", search the source texts for it: if a source states it, do not report it.
 List at most 25 issues, most severe first. Return {{"issues": []}} if there are none."""
 
 

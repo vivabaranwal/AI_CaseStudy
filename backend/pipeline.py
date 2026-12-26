@@ -78,6 +78,27 @@ def _changed(issue: dict, old: str, new: str) -> bool:
     return issue["problem"] == "missing_citation" and _cited_after(quote, new) and not _cited_after(quote, old)
 
 
+_CITATION = re.compile(r"\([^()\n]{2,160}\)|\[\d+(?:[,–-]\s*\d+)*\]|[¹²³⁰-⁹]+")
+
+
+def _stated_word_for_word(claim: str, sources: list[dict]) -> bool:
+    """Does a provided source (not a library example) contain the claim's own words?"""
+    words = _squash(_CITATION.sub(" ", claim))
+    if len(words.split()) < 6:
+        return False  # too short to tell a match from a coincidence
+    return any(words in _squash(s.get("text", "")) for s in sources if s.get("kind") != "library")
+
+
+def _short_detail(detail: str, limit: int = 200) -> str:
+    """The checker's explanation as one short sentence: never its working-out."""
+    detail = " ".join(detail.split())
+    first = re.split(r"(?<=[.!?])\s", detail, maxsplit=1)[0]
+    if len(first) <= limit:
+        return first
+    cut = first[:limit].rsplit(" ", 1)[0].rstrip(",;:")
+    return cut + "…"
+
+
 def _count(n: int, noun: str) -> str:
     return f"{n} {noun}{'' if n == 1 else 's'}"
 
@@ -152,7 +173,7 @@ def read_issues(raw: str) -> tuple[list[dict], int]:
             dropped += 1
             continue
         issues.append({"claim": issue.claim[:300], "problem": issue.problem, "severity": issue.severity,
-                       "detail": issue.detail[:300], "checked_by": "ai"})
+                       "detail": _short_detail(issue.detail), "checked_by": "ai"})
     return issues, dropped
 
 
@@ -287,8 +308,15 @@ class CasePipeline:
                 generator.validator_prompt(state["company_name"], text, state["sources"], state["prefs"]),
                 max_tokens=12000, reserve=1 + state["want_note"], json_mode=True, temperature=0.0)
             found, dropped = read_issues(raw)
+            # The checker sometimes calls a claim unsupported that a source states word for word.
+            backed = [i for i in found if i["problem"] == "unsupported"
+                      and _stated_word_for_word(i["claim"], state["sources"])]
+            found = [i for i in found if i not in backed]
             issues += found
             detail = f"{len(found)} from the AI checker, {by_code} from the style rules"
+            if backed:
+                detail += f"; {_count(len(backed), 'checker finding')} left out because a source " \
+                          f"states {'it' if len(backed) == 1 else 'them'} word for word"
             if dropped:
                 entries = "entry" if dropped == 1 else "entries"
                 detail += f"; {dropped} unreadable {entries} from the AI checker left out"

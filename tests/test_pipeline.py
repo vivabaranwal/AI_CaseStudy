@@ -223,3 +223,25 @@ def test_checker_wording_is_understood_and_unreadable_entries_are_counted(gemini
 def test_checker_json_with_text_around_it_is_read():
     raw = 'Here are the issues:\n{"problems": [{"claim": "x", "problem": "unsupported", "severity": "Medium"}]}\nDone.'
     assert [(i["claim"], i["severity"]) for i in parse_issues(raw)] == [("x", "medium")]
+
+
+def test_checker_detail_is_one_short_sentence():
+    from backend.pipeline import _short_detail
+    rambling = ("Source S2 says October 2025, but S2 is a snapshot referencing hypothetical dates, wait S2 "
+                "actually states it. Let's check S2 again: it does say so, so this is fine after all and "
+                "there is nothing wrong with the claim as written in the draft text at all")
+    short = _short_detail(rambling)
+    assert short.startswith("Source S2 says October 2025") and "Let's check" not in short
+    assert len(short) <= 201
+    assert _short_detail("No source gives this figure.") == "No source gives this figure."
+
+
+def test_unsupported_finding_is_dropped_when_a_source_states_it_word_for_word():
+    from backend.pipeline import _stated_word_for_word
+    sources = [{"id": "S2", "kind": "web", "text": "In October 2025, the Ministry of Labour in India tied up with Zomato."},
+               {"id": "S3", "kind": "library", "text": "Zomato raised prices sharply in 2023 across all cities."}]
+    assert _stated_word_for_word("In October 2025, the Ministry of Labour in India tied up with Zomato (Zomato, 2026)", sources)
+    assert not _stated_word_for_word("In October 2024, the Ministry of Labour in India tied up with Zomato", sources)
+    # a library example is never evidence, and very short claims are never matched
+    assert not _stated_word_for_word("Zomato raised prices sharply in 2023 across all cities", sources)
+    assert not _stated_word_for_word("tied up with Zomato", sources)
