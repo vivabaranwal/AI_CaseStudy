@@ -16,9 +16,11 @@ _REFERENCE_HEADING = re.compile(
 _SOURCE_MARKER = re.compile(r"\[\s*S\d+(?:\s*,\s*S\d+)*\s*\]")
 _PARENTHESES = re.compile(r"\(([^()\n]{2,160})\)")
 # "(March 2023)" and "(Q3 FY2024)" are dates, not citations.
+# Whole words only: "Infosys", "Byju's" and "Marico" are authors, "in", "by" and "Mar" are not.
 _NOT_AUTHOR = re.compile(
-    r"^(?:in|by|since|from|until|circa|c\.|as of|early|mid|late|around|during|fy|q[1-4]|h[12]|"
-    r"jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d)", re.IGNORECASE)
+    r"^(?:(?:in|by|since|from|until|circa|as of|early|mid|late|around|during|q[1-4]|h[12]|"
+    r"jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|"
+    r"oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|fy)\b|c\.|fy\d|\d)", re.IGNORECASE)
 
 _APA = re.compile(rf"^(?P<author>[^,]+(?:,\s*&[^,]+)?),\s*(?P<year>{_YEAR_OR_ND})(?:,\s*{_PAGE})?$")
 _HARVARD = re.compile(rf"^(?P<author>[^,\d]+?)\s+(?P<year>{_YEAR_OR_ND})(?:,\s*{_PAGE})?$")
@@ -59,9 +61,18 @@ def _parenthetical(body: str) -> list[str]:
     return [part.strip() for m in _PARENTHESES.finditer(body) for part in m.group(1).split(";")]
 
 
+def looks_like_author(author: str) -> bool:
+    """"Tata Motors", "Goyal & Sharma", "eBay" or a title such as "Food delivery in India",
+    but not an aside such as "formerly Grofers" or "founded by Deepinder Goyal"."""
+    author = author.strip()
+    words = author.split()
+    return (bool(words) and len(words) <= 10 and not _NOT_AUTHOR.match(author)
+            and bool(re.search(r"[A-Z\d]", words[0])))
+
+
 def _matches(pattern: re.Pattern, parts: list[str]) -> list[tuple[str, re.Match]]:
     found = ((part, pattern.match(part)) for part in parts)
-    return [(part, m) for part, m in found if m and not _NOT_AUTHOR.match(m["author"].strip())]
+    return [(part, m) for part, m in found if m and looks_like_author(m["author"])]
 
 
 def _check_author_style(body, entries, pattern, wrong_pattern, name, example) -> list[dict]:
