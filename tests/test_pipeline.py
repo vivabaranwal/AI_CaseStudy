@@ -175,3 +175,16 @@ def test_an_unread_link_is_named_with_the_reason(gemini, web_pages):
     assert "1 of 2 links read" in retrieve["detail"]
     assert "not read: en.wikipedia.org/wiki/Blinkit (the site refused automated reading (HTTP 403))" in retrieve["detail"]
     assert result["trace"]["sources"][0] == {"id": "S1", "kind": "web", "title": "Zomato", "url": WIKI_PAGE["url"]}
+
+
+def test_every_prompt_gives_the_exact_citation_of_each_source(gemini, web_pages):
+    gemini.draft = WIKI_CASE.replace(" (Zomato, 2026)", "")  # no citations: the style rules send it back
+    run_zomato(want_note=False)
+    assert gemini.agents == ["writer", "checker", "reviser"]
+    for name, _, prompt in gemini.prompts:
+        assert 'cite="(Zomato, 2026)"' in prompt, name
+        assert 'reference="Zomato. (2026, December 20). In Wikipedia.' in prompt, name
+        assert "Manish Singh of TechCrunch" in prompt, name  # the checker sees the source text too
+    writer = gemini.prompts[0][2]
+    assert "Cite while you write" in writer and "Never cite any other author" in writer
+    assert "copied exactly" in gemini.prompts[2][2]
