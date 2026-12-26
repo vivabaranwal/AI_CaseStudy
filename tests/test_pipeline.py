@@ -188,3 +188,18 @@ def test_every_prompt_gives_the_exact_citation_of_each_source(gemini, web_pages)
     writer = gemini.prompts[0][2]
     assert "Cite while you write" in writer and "Never cite any other author" in writer
     assert "copied exactly" in gemini.prompts[2][2]
+
+
+def test_checker_wording_is_understood_and_unreadable_entries_are_counted(gemini):
+    gemini.issues = [{"claim": "Defects fell by 12 percent", "problem": "Missing citation", "severity": "High"},
+                     {"claim": "Quality became the main theme", "problem": "made up", "severity": "high"}]
+    result = run()
+    assert [i["problem"] for i in result["trace"]["issues"]] == ["missing_citation"]
+    assert "1 from the AI checker" in result["trace"]["stages"][2]["detail"]
+    assert "1 unreadable entry from the AI checker left out" in result["trace"]["stages"][2]["detail"]
+
+
+def test_checker_json_with_text_around_it_is_read():
+    raw = 'Here are the issues:\n{"problems": [{"claim": "x", "problem": "unsupported", "severity": "Medium"}]}\nDone.'
+    assert [(i["claim"], i["severity"]) for i in parse_issues(raw)] == [("x", "medium")]
+

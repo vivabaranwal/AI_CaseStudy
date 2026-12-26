@@ -84,22 +84,59 @@ def _short(url: str) -> str:
     return url if len(url) <= 70 else url[:67] + "..."
 
 
+_PROBLEMS = {"unsupported": "unsupported", "unsupported_claim": "unsupported", "not_supported": "unsupported",
+             "unverified": "unsupported", "wrong_source": "wrong_source", "wrong_citation": "wrong_source",
+             "incorrect_source": "wrong_source", "invented_source": "wrong_source",
+             "missing_citation": "missing_citation", "missing": "missing_citation",
+             "no_citation": "missing_citation", "uncited": "missing_citation"}
+_SEVERITIES = {"high": "high", "critical": "high", "severe": "high", "major": "high", "medium": "medium",
+               "moderate": "medium", "low": "low", "minor": "low"}
+
+
+def _normalised(item):
+    """The checker's own wording ("Missing citation", "High") in the schema's terms."""
+    if not isinstance(item, dict):
+        return item
+    word = lambda v: re.sub(r"[\s-]+", "_", str(v).strip().lower()) if v is not None else v
+    item = dict(item)
+    item["problem"] = _PROBLEMS.get(word(item.get("problem")), item.get("problem"))
+    item["severity"] = _SEVERITIES.get(word(item.get("severity")), item.get("severity"))
+    if item.get("detail") is None:
+        item["detail"] = ""
+    return item
+
+
 def parse_issues(raw: str) -> list[dict]:
     """Validate the checker's JSON. Malformed entries are dropped, never trusted."""
+    return read_issues(raw)[0]
+
+
+def read_issues(raw: str) -> tuple[list[dict], int]:
+    """(valid issues, number of entries dropped as malformed) from the checker's JSON."""
     raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip())
-    data = json.loads(raw)
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        # Some models put a sentence before or after the JSON object.
+        start, end = raw.find("{"), raw.rfind("}")
+        if start == -1 or end <= start:
+            raise
+        data = json.loads(raw[start:end + 1])
     items = data.get("issues") if isinstance(data, dict) else data
+    if items is None and isinstance(data, dict) and len(data) == 1:
+        items = next(iter(data.values()))
     if not isinstance(items, list):
         raise ValueError("no issue list")
-    issues = []
+    issues, dropped = [], 0
     for item in items[:25]:
         try:
-            issue = CheckerIssue.model_validate(item)
+            issue = CheckerIssue.model_validate(_normalised(item))
         except ValidationError:
+            dropped += 1
             continue
         issues.append({"claim": issue.claim[:300], "problem": issue.problem, "severity": issue.severity,
                        "detail": issue.detail[:300], "checked_by": "ai"})
-    return issues
+    return issues, dropped
 
 
 class CasePipeline:
@@ -223,8 +260,12 @@ class CasePipeline:
                 generator.VALIDATOR_SYSTEM_PROMPT,
                 generator.validator_prompt(state["company_name"], state["text"], state["sources"], state["prefs"]),
                 max_tokens=12000, reserve=1 + state["want_note"], json_mode=True, temperature=0.0)
-            issues += parse_issues(raw)
-            detail = f"{len(issues) - by_code} from the AI checker, {by_code} from the style rules"
+            found, dropped = read_issues(raw)
+            issues += found
+            detail = f"{len(found)} from the AI checker, {by_code} from the style rules"
+            if dropped:
+                entries = "entry" if dropped == 1 else "entries"
+                detail += f"; {dropped} unreadable {entries} from the AI checker left out"
         except (UserFacingError, ValueError) as e:
             print(f"[pipeline] AI checker failed: {type(e).__name__}")
             reason = e.message if isinstance(e, UserFacingError) else "Its answer could not be read."
