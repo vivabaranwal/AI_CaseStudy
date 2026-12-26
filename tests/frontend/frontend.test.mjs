@@ -38,9 +38,19 @@ test('the check panel escapes everything the AI wrote', async () => {
     issues_found: 1, issues_fixed: 0, llm_calls: 3,
     stages: [{ label: bad, detail: bad, status: 'done', duration_ms: 5 }],
     issues: [{ claim: bad, detail: bad, problem: bad, severity: bad, fixed: false }],
-    sources: [{ kind: 'web', title: bad }]
+    sources: [{ kind: 'web', title: bad, url: bad }]
   });
   assert.ok(!html.includes('<img'));
+});
+
+test('the check panel shows the link of a web page under its title', async () => {
+  const { checkPanelHtml } = await import(join(root, 'scripts/checkPanel.js'));
+  const html = checkPanelHtml({
+    issues_found: 0, issues_fixed: 0, llm_calls: 3, stages: [], issues: [],
+    sources: [{ kind: 'web', title: 'Zomato', url: 'https://en.wikipedia.org/wiki/Zomato' }, { kind: 'brief', title: 'Brief' }]
+  });
+  assert.match(html, /Web page: Zomato <span class="check-detail">https:\/\/en\.wikipedia\.org\/wiki\/Zomato<\/span>/);
+  assert.match(html, /Your brief: Brief<\/li>/);
 });
 
 test('BibTeX lists links and references without inventing years', async () => {

@@ -133,3 +133,45 @@ def test_sources_are_numbered_and_cannot_escape_their_tags(gemini):
 
 def test_mock_text_is_impossible_in_production():
     assert config.IS_PRODUCTION and not config.ALLOW_MOCK_FALLBACK
+
+
+WIKI_PAGE = {"url": "https://en.wikipedia.org/wiki/Zomato", "title": "Zomato", "site": "Wikipedia", "author": "",
+             "date": "2026-12-20", "permalink": "https://en.wikipedia.org/w/index.php?title=Zomato&oldid=1",
+             "error": "", "text": "Zomato is an Indian food delivery company founded in 2008. "
+                                 "Manish Singh of TechCrunch reported that Zomato raised funds in 2021."}
+UNREAD_PAGE = {"url": "https://en.wikipedia.org/wiki/Blinkit", "title": "", "site": "", "author": "", "date": "",
+               "error": "the site refused automated reading (HTTP 403)", "text": ""}
+WIKI_CASE = """BACKGROUND
+Zomato was founded in 2008 (Zomato, 2026).
+
+THEMES
+Zomato delivers food (Zomato, 2026).
+
+INTERVENTION
+Zomato raised funds in 2021 (Zomato, 2026).
+
+RESULTS
+Zomato kept growing (Zomato, 2026).
+
+REFERENCES
+Zomato. (2026, December 20). In Wikipedia. https://en.wikipedia.org/w/index.php?title=Zomato&oldid=1"""
+
+
+@pytest.fixture
+def web_pages(monkeypatch):
+    from backend import pipeline
+    monkeypatch.setattr(pipeline, "scrape_multiple", lambda urls: [WIKI_PAGE, UNREAD_PAGE][:len(urls)])
+
+
+def run_zomato(**changes):
+    return run(company_name="Zomato", challenge="", urls=[WIKI_PAGE["url"], UNREAD_PAGE["url"]], **changes)
+
+
+def test_an_unread_link_is_named_with_the_reason(gemini, web_pages):
+    gemini.draft = WIKI_CASE
+    result = run_zomato(want_note=False)
+    retrieve = result["trace"]["stages"][0]
+    assert retrieve["status"] == "partial"
+    assert "1 of 2 links read" in retrieve["detail"]
+    assert "not read: en.wikipedia.org/wiki/Blinkit (the site refused automated reading (HTTP 403))" in retrieve["detail"]
+    assert result["trace"]["sources"][0] == {"id": "S1", "kind": "web", "title": "Zomato", "url": WIKI_PAGE["url"]}

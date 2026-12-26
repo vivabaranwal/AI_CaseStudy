@@ -45,7 +45,7 @@ class State(TypedDict, total=False):
     urls: list[str]
     want_note: bool
     # filled in by the nodes
-    sources: list[dict]     # [{id, kind, title, text}]
+    sources: list[dict]     # [{id, kind, title, text}]; web pages also url, page_title, site, author, date
     text: str
     issues: list[dict]      # {claim, problem, severity, detail, checked_by, fixed}
     note: str | None
@@ -77,6 +77,11 @@ def _changed(issue: dict, old: str, new: str) -> bool:
 
 def _count(n: int, noun: str) -> str:
     return f"{n} {noun}{'' if n == 1 else 's'}"
+
+
+def _short(url: str) -> str:
+    url = re.sub(r"^https?://(www\.)?", "", url)
+    return url if len(url) <= 70 else url[:67] + "..."
 
 
 def parse_issues(raw: str) -> list[dict]:
@@ -122,6 +127,12 @@ class CasePipeline:
             self.trace.insert(3, {"name": "revise", "label": STAGES["revise"], "status": "skipped",
                                   "duration_ms": 0, "detail": "No serious problems, so no rewrite was needed"})
         issues = state["issues"]
+        sources = []
+        for s in state["sources"]:
+            shown = {k: s[k] for k in ("id", "kind", "title")}
+            if s.get("url"):
+                shown["url"] = s["url"]
+            sources.append(shown)
         return {
             "case_text": state["text"],
             "teaching_note": state.get("note"),
@@ -131,7 +142,7 @@ class CasePipeline:
                 "issues_found": len(issues),
                 "issues_fixed": sum(i["fixed"] for i in issues),
                 "llm_calls": self.llm.calls,
-                "sources": [{k: s[k] for k in ("id", "kind", "title")} for s in state["sources"]],
+                "sources": sources,
             },
         }
 
@@ -168,10 +179,14 @@ class CasePipeline:
                          (" (shortened)" if len(text) < len(result["text"]) else ""))
 
         pages = scrape_multiple(state["urls"])
-        found += [{"kind": "web", "title": p["url"], "text": p["text"]} for p in pages if p["text"]]
-        unread = sum(not p["text"] for p in pages)
+        found += [{"kind": "web", "title": p["title"] or p["url"], "page_title": p["title"], "url": p["url"],
+                   "site": p["site"], "author": p["author"], "date": p["date"],
+                   "permalink": p.get("permalink", ""), "text": p["text"]} for p in pages if p["text"]]
+        unread = [p for p in pages if not p["text"]]
         if pages:
-            notes.append(f"{len(pages) - unread} of {_count(len(pages), 'link')} read")
+            notes.append(f"{len(pages) - len(unread)} of {_count(len(pages), 'link')} read")
+        for p in unread:
+            notes.append(f"not read: {_short(p['url'])} ({p['error'] or 'no readable text'})")
 
         try:
             query = state["challenge"] or (found[0]["text"][:500] if found else state["company_name"])
@@ -185,7 +200,7 @@ class CasePipeline:
 
         for number, source in enumerate(found, 1):
             source["id"] = f"S{number}"
-        return {"sources": found}, "; ".join(notes)
+        return {"sources": found}, "; ".join(notes), "partial" if unread else "done"
 
     def _draft(self, state: State):
         try:

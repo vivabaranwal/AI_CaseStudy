@@ -29,7 +29,11 @@ export function checkPanelHtml(trace) {
         <span class="check-detail">${esc(i.detail)}</span></span>
     </li>`).join('');
 
-  const sources = trace.sources.map(s => `<li>${esc(KINDS[s.kind] || s.kind)}: ${esc(s.title)}</li>`).join('');
+  // A web page shows its title and, when that differs, the link it came from.
+  const sources = trace.sources.map(s => {
+    const link = s.url && s.url !== s.title ? ` <span class="check-detail">${esc(s.url)}</span>` : '';
+    return `<li>${esc(KINDS[s.kind] || s.kind)}: ${esc(s.title)}${link}</li>`;
+  }).join('');
 
   return `
     <section class="check-panel" aria-label="How this was checked">
