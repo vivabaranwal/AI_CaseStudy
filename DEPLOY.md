@@ -32,7 +32,8 @@ a card anyway, don't add one, and use the [tunnel](#your-own-computer-with-a-tun
 | `GEMINI_API_KEY` | required | from <https://aistudio.google.com/apikey> |
 | `CORS_ORIGINS` | required | your Vercel address, e.g. `https://caseiq.vercel.app` (no slash at the end) |
 | `CORS_ORIGIN_REGEX` | optional | allows Vercel previews: `^https://ai-case-study-[a-z0-9-]+-vivabaranwals-projects\.vercel\.app$` |
-| `GEMINI_MODEL` | optional | default `gemini-2.5-flash` |
+| `GEMINI_MODEL` | optional | default `gemini-3.5-flash-lite` |
+| `GEMINI_FALLBACK_MODELS` | optional | comma-separated, tried in order; default `gemini-3.5-flash,gemini-flash-latest` |
 
 Render sets `PORT` itself. Everything else in `.env.example` has a working default.
 
@@ -134,8 +135,9 @@ could not be reached" while `/health` works means `CORS_ORIGINS` does not match 
   format rule now passes. It does not prove the new sentence is true.
 - **The case library is for structure, not evidence.** Most of its 74 entries are AI-made variations and 20 are
   unfilled templates. Templates are skipped, and the agents are told never to cite the library.
-- **If `gemini-2.5-flash` is retired**, the API switches to Google's `gemini-flash-latest`. Reports about its
-  shutdown date conflict.
+- **Gemini models get retired.** `gemini-2.5-flash` and `gemini-2.5-flash-lite` answered "not found" on 24 Dec 2026,
+  so the default is now `gemini-3.5-flash-lite`. When a model is retired, overloaded or silent, each call moves on to
+  the next model in `GEMINI_FALLBACK_MODELS`.
 - **PDFs are limited to 30 pages** (`MAX_PDF_PAGES`). For annual reports, upload the relevant pages.
 - **Scans and page photos** are read with Tesseract, in English, up to 10 scanned pages per PDF.
 - **nginx inside the container** gives a request size limit in front of Python. It listens on `$PORT`, or 7860.
