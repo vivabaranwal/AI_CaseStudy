@@ -190,6 +190,27 @@ def test_every_prompt_gives_the_exact_citation_of_each_source(gemini, web_pages)
     assert "copied exactly" in gemini.prompts[2][2]
 
 
+def test_a_source_invented_by_the_rewrite_is_corrected_without_another_call(gemini, web_pages):
+    gemini.draft = WIKI_CASE.replace(" (Zomato, 2026)", "")
+    gemini.revised = WIKI_CASE.replace("in 2021 (Zomato, 2026)", "in 2021 (Singh, n.d.)")
+    result = run_zomato(want_note=False)
+    assert "Singh" not in result["case_text"] and "in 2021 (Zomato, 2026)." in result["case_text"]
+    assert result["trace"]["llm_calls"] == 3
+    invented = [i for i in result["trace"]["issues"] if i["claim"] == "(Singh, n.d.)"]
+    assert len(invented) == 1 and invented[0]["fixed"] and invented[0]["checked_by"] == "code"
+    assert not [i for i in result["trace"]["issues"] if not i["fixed"]]
+    assert "pointed 1 citation" in result["trace"]["stages"][3]["detail"]
+
+
+def test_a_source_invented_by_the_draft_is_corrected_before_the_check(gemini, web_pages):
+    gemini.draft = WIKI_CASE.replace("in 2021 (Zomato, 2026)", "in 2021 (Singh, n.d.)")
+    result = run_zomato(want_note=False)
+    assert gemini.agents == ["writer", "checker"]  # nothing serious is left, so no rewrite
+    assert "(Singh, n.d.)" not in gemini.prompts[1][2]  # the checker reads the corrected draft
+    assert "Singh" not in result["case_text"]
+    assert result["trace"]["issues_fixed"] == result["trace"]["issues_found"] == 1
+
+
 def test_checker_wording_is_understood_and_unreadable_entries_are_counted(gemini):
     gemini.issues = [{"claim": "Defects fell by 12 percent", "problem": "Missing citation", "severity": "High"},
                      {"claim": "Quality became the main theme", "problem": "made up", "severity": "high"}]
@@ -202,4 +223,3 @@ def test_checker_wording_is_understood_and_unreadable_entries_are_counted(gemini
 def test_checker_json_with_text_around_it_is_read():
     raw = 'Here are the issues:\n{"problems": [{"claim": "x", "problem": "unsupported", "severity": "Medium"}]}\nDone.'
     assert [(i["claim"], i["severity"]) for i in parse_issues(raw)] == [("x", "medium")]
-

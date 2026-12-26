@@ -4,6 +4,8 @@
 #
 # revise runs at most once, and only if a high-severity issue was found.
 # At most 4 LLM calls: draft, check_citations, revise, teaching_note.
+# After the draft and after revise, code makes every citation point to a source
+# that was provided (citation_guard), without another call.
 
 import json
 import re
@@ -13,10 +15,11 @@ from typing import Callable, Literal, TypedDict
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field, ValidationError
 
-from . import config, extraction, generator
+from . import citation_guard, config, extraction, generator
 from .citation_checks import check_style
 from .errors import UserFacingError
 from .llm import LLM
+from .references import citation_keys
 from .retriever import retrieve as search_library
 from .scraper import scrape_multiple
 
@@ -82,6 +85,20 @@ def _count(n: int, noun: str) -> str:
 def _short(url: str) -> str:
     url = re.sub(r"^https?://(www\.)?", "", url)
     return url if len(url) <= 70 else url[:67] + "..."
+
+
+def _guard_note(guarded: list[dict]) -> str:
+    """What the citation guard changed, for the trace."""
+    invented = [i for i in guarded if i["problem"] == "wrong_source"]
+    parts = []
+    if invented:
+        removed = sum(not i["fixed"] for i in invented)
+        parts.append(f"code pointed {_count(len(invented) - removed, 'citation')} of sources that were not "
+                     f"provided to a provided source" + (f" and removed {removed}" if removed else ""))
+    added = len(guarded) - len(invented)
+    if added:
+        parts.append(f"code added {added} missing reference {'entry' if added == 1 else 'entries'}")
+    return "; ".join(parts)
 
 
 _PROBLEMS = {"unsupported": "unsupported", "unsupported_claim": "unsupported", "not_supported": "unsupported",
@@ -196,7 +213,8 @@ class CasePipeline:
 
     @staticmethod
     def _after_check(state: State) -> str:
-        return "revise" if any(i["severity"] == "high" for i in state["issues"]) else "teaching_note"
+        open_high = any(i["severity"] == "high" and not i["fixed"] for i in state["issues"])
+        return "revise" if open_high else "teaching_note"
 
     # ── Nodes ────────────────────────────────────────────────────────────
 
@@ -251,14 +269,22 @@ class CasePipeline:
             return {"text": generator.mock_case()}, "SAMPLE TEXT: the AI was unavailable (development only)"
         return {"text": text}, f"{len(text.split()):,} words"
 
+    def _guard(self, text: str, state: State) -> tuple[str, list[dict]]:
+        """Point citations of sources that were not provided to ones that were (see citation_guard)."""
+        style = state["prefs"]["citationStyle"]
+        keys = citation_keys(state["sources"], style)
+        text, changes = citation_guard.enforce(text, style, state["sources"], keys)
+        return text, citation_guard.as_issues(changes)
+
     def _check_citations(self, state: State):
-        issues = check_style(state["text"], state["prefs"]["citationStyle"])
+        text, guarded = self._guard(state["text"], state)
+        issues = check_style(text, state["prefs"]["citationStyle"])
         by_code = len(issues)
         status = "done"
         try:
             raw = self.llm.complete(
                 generator.VALIDATOR_SYSTEM_PROMPT,
-                generator.validator_prompt(state["company_name"], state["text"], state["sources"], state["prefs"]),
+                generator.validator_prompt(state["company_name"], text, state["sources"], state["prefs"]),
                 max_tokens=12000, reserve=1 + state["want_note"], json_mode=True, temperature=0.0)
             found, dropped = read_issues(raw)
             issues += found
@@ -274,20 +300,25 @@ class CasePipeline:
             status = "partial"
         for issue in issues:
             issue["fixed"] = False
-        return {"issues": issues}, detail, status
+        if guarded:
+            detail += f"; {_guard_note(guarded)}"
+        return {"text": text, "issues": issues + guarded}, detail, status
 
     def _revise(self, state: State):
         old, issues, style = state["text"], state["issues"], state["prefs"]["citationStyle"]
         try:
             new = self.llm.complete(
                 generator.SYSTEM_PROMPT,
-                generator.revise_prompt(state["company_name"], old, issues, state["sources"], state["prefs"]),
+                generator.revise_prompt(state["company_name"], old, [i for i in issues if not i["fixed"]],
+                                        state["sources"], state["prefs"]),
                 max_tokens=32000, reserve=int(state["want_note"]), temperature=0.3)
         except UserFacingError as e:
             return {}, f"The rewrite failed, so the draft was kept. {e.message}", "failed"
 
+        new, guarded = self._guard(new, state)
         after = check_style(new, style)
-        high_before = sum(i["checked_by"] == "code" and i["severity"] == "high" for i in issues)
+        high_before = sum(i["checked_by"] == "code" and i["severity"] == "high" and not i.get("guard")
+                          for i in issues)
         high_after = sum(i["severity"] == "high" for i in after)
         if len(new) < len(old) * 0.6 or high_after > high_before:
             return {}, "The rewrite was worse than the draft, so the draft was kept", "failed"
@@ -296,14 +327,21 @@ class CasePipeline:
         known = {(i["claim"], i["detail"]) for i in issues}
         updated = []
         for issue in issues:
+            if issue.get("guard"):  # settled by code before the rewrite
+                updated.append(issue)
+                continue
             if issue["checked_by"] == "code":
                 fixed = (issue["claim"], issue["detail"]) not in remaining
             else:
                 fixed = _changed(issue, old, new)
             updated.append({**issue, "fixed": fixed})
         updated += [{**i, "fixed": False} for i in after if (i["claim"], i["detail"]) not in known]
+        updated += guarded
         done = sum(i["fixed"] for i in updated)
-        return {"text": new, "issues": updated}, f"{done} of {_count(len(updated), 'problem')} confirmed changed"
+        detail = f"{done} of {_count(len(updated), 'problem')} confirmed changed"
+        if guarded:
+            detail += f"; {_guard_note(guarded)}"
+        return {"text": new, "issues": updated}, detail
 
     def _teaching_note(self, state: State):
         if not state["want_note"]:
